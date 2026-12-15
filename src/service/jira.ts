@@ -82,6 +82,12 @@ export async function findProject(projectKey: string): Promise<{ id: string }> {
   return jira(route`/rest/api/3/project/${projectKey}`);
 }
 
+/** Spaces the person can see that suit claims. Service desks are left out: they expect customer requests. */
+export async function listSpaces(): Promise<{ id: string; key: string; name: string }[]> {
+  const { values } = await jira(route`/rest/api/3/project/search?typeKey=software,business&status=live&orderBy=name&maxResults=50`);
+  return values.map((p: any) => ({ id: p.id, key: p.key, name: p.name }));
+}
+
 export async function exists(issueKey: string): Promise<boolean> {
   try {
     await jira(route`/rest/api/3/issue/${issueKey}?fields=summary`);

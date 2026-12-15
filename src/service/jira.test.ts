@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // A tiny pretend Jira, so we can check what happens on load, double load, remove and refusal.
 const fake = vi.hoisted(() => ({
-  issues: new Map<string, any>(), store: new Map<string, any>(), nextId: 100, refuse: '' as string, lagging: false, links: [] as any[], comments: [] as any[],
+  issues: new Map<string, any>(), store: new Map<string, any>(), nextId: 100, refuse: '' as string, lagging: false, links: [] as any[], comments: [] as any[], spaces: [] as any[],
 }));
 
 // Lets a test press a button the way a screen would.
@@ -33,6 +33,7 @@ vi.mock('@forge/api', async (original) => {
         && (!fake.lagging || data.reconcileIssues?.includes(Number(i.id))));
       return reply(200, { issues });
     }
+    if (path.includes('/project/search')) return reply(200, { values: fake.spaces });
     if (path.includes('/project/')) return path.endsWith('/CLAIM') ? reply(200, { id: '10001' }) : reply(404, {});
     if (path.includes('/createmeta/')) return reply(200, { issueTypes: [{ id: '9', name: 'Epic', hierarchyLevel: 1 }, { id: '1', name: 'Task' }] });
     if (path.endsWith('/issueLink')) { fake.links.push(data); return reply(201); }
@@ -133,6 +134,18 @@ describe('proof chasing', async () => {
     await press('loadSample');
   });
 
+  it('works from the Apps menu, where the person picks the space', async () => {
+    const home = async (name: string, spaceKey?: string) =>
+      (await buttons.get(name)!({ context: { extension: { type: 'jira:globalPage' } }, payload: { spaceKey } })).data;
+    fake.spaces = [];
+    expect(await home('getDashboard')).toEqual({ spaces: [] });
+    fake.spaces = [{ id: '10009', key: 'ALPHA', name: 'Alpha' }, { id: '10001', key: 'CLAIM', name: 'Claims' }];
+    fake.lagging = false;
+    expect(await home('getDashboard')).toMatchObject({ spaceKey: 'CLAIM', sampleCount: 10 });
+    expect(await home('getDashboard', 'ALPHA')).toMatchObject({ spaceKey: 'ALPHA' });
+    expect(await home('removeSample', 'CLAIM')).toMatchObject({ spaceKey: 'CLAIM', sampleCount: 0 });
+    expect(await home('loadSample', 'CLAIM')).toMatchObject({ sampleCount: 10 });
+  });
   it('opens the panel on every sample ticket', () => {
     for (const i of fake.issues.values()) expect(i.properties[`${EXTENSION}claim-panel`][0].collapsed).toBe(false);
   });

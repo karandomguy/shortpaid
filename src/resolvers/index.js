@@ -2,7 +2,7 @@ import Resolver from '@forge/resolver';
 import { askForProof, findClaim } from '../service/claims';
 import { UserError } from '../service/errors';
 import {
-  commentLetter, createClaims, finishTask, listClaims, readTicket, removeSampleTickets, saveClaim,
+  commentLetter, createClaims, finishTask, listClaims, listSpaces, readTicket, removeSampleTickets, saveClaim,
 } from '../service/jira';
 import { addProof, claimView, dashboardView, decideLetter } from '../service/records';
 import { sampleClaims } from '../service/sample';
@@ -21,6 +21,28 @@ const define = (name, run) => resolver.define(name, async ({ context, payload })
 });
 
 const dashboard = async (project) => dashboardView(await listClaims(project), today());
+
+/**
+ * On a space tab, Jira says which space we are in. On the Apps menu page there is none, so the person picks one.
+ * Until they do, we open a space that already has claims.
+ */
+const pickSpace = async (project, spaceKey) => {
+  if (project) return { space: project };
+  const spaces = await listSpaces();
+  let space = spaces.find((s) => s.key === spaceKey);
+  if (!space && spaces.length > 0) {
+    const withClaims = new Set((await listClaims()).map((t) => t.key.replace(/-\d+$/, '')));
+    space = spaces.find((s) => withClaims.has(s.key)) ?? spaces[0];
+  }
+  return { space, spaces };
+};
+
+const defineForSpace = (name, run) => define(name, async ({ project }, { spaceKey }) => {
+  const { space, spaces } = await pickSpace(project, spaceKey);
+  if (!space) return { spaces };
+  if (run) await run(space);
+  return { ...(await dashboard(space)), spaces, spaceKey: space.key };
+});
 
 const panelView = (claim, proof, all) => {
   if (!claim) return null;
@@ -81,18 +103,14 @@ for (const action of ['approve', 'reject', 'reopen']) {
   });
 }
 
-define('getDashboard', ({ project }) => dashboard(project));
+defineForSpace('getDashboard');
 
-define('loadSample', async ({ project }) => {
+defineForSpace('loadSample', async (project) => {
   // Only add what is missing, so pressing the button twice never makes duplicates.
   const have = new Set((await listClaims(project)).map((t) => t.record.sample));
   await createClaims(project, sampleClaims(today()).filter((c) => !have.has(c.record.sample)));
-  return dashboard(project);
 });
 
-define('removeSample', async ({ project }) => {
-  await removeSampleTickets(project);
-  return dashboard(project);
-});
+defineForSpace('removeSample', removeSampleTickets);
 
 export const handler = resolver.getDefinitions();

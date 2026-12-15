@@ -6,7 +6,7 @@ modules:
         function: resolver
       render: native
       title: ShortPaid
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      icon: resource:icons;shortpaid.svg
   jira:projectPage:
     - key: claims-dashboard
       resource: dashboard
@@ -14,7 +14,16 @@ modules:
         function: resolver
       render: native
       title: ShortPaid
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      icon: resource:icons;shortpaid.svg
+  # The same dashboard in Jira's Apps menu, because Jira hides new space tabs until someone adds them.
+  jira:globalPage:
+    - key: claims-home
+      resource: dashboard
+      resolver:
+        function: resolver
+      render: native
+      title: ShortPaid
+      icon: resource:icons;shortpaid.svg
   # Lets Jira search find claim tickets with: shortpaidKind = "claim"
   jira:entityProperty:
     - key: claim-property
@@ -28,6 +37,7 @@ modules:
     - key: shortpaid-agent
       name: ShortPaid
       description: Tells you which retailer deductions to fight, what proof is missing, and drafts the dispute letter for you to approve.
+      icon: resource:icons;shortpaid.svg
       prompt: >-
         You help a supplier's accounts receivable team answer deductions: money a retailer held back when paying an invoice.
         ShortPaid's actions already work out every amount from the documents. Report those amounts exactly as given.
@@ -143,6 +153,8 @@ resources:
     path: src/frontend/panel.jsx
   - key: dashboard
     path: src/frontend/dashboard.jsx
+  - key: icons
+    path: static/icons
 permissions:
   scopes:
     - read:jira-work

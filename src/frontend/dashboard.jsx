@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Button, DynamicTable, Inline, Link, LoadingButton, Modal, ModalBody, ModalFooter,
-  ModalHeader, ModalTitle, ModalTransition, SectionMessage, Spinner, Stack, Text,
+  Button, DynamicTable, Inline, Label, Link, LoadingButton, Modal, ModalBody, ModalFooter,
+  ModalHeader, ModalTitle, ModalTransition, SectionMessage, Select, Spinner, Stack, Text,
 } from '@forge/react';
 import { rovo } from '@forge/bridge';
 import { LetterLozenge } from './letter';
@@ -17,11 +17,11 @@ const Dashboard = () => {
   const [confirming, setConfirming] = useState(false);
   const [hasRovo, setHasRovo] = useState(false);
 
-  const run = async (name) => {
+  const run = async (name, spaceKey = view?.spaceKey) => {
     setBusy(name);
     setError(undefined);
     try {
-      setView(await call(name));
+      setView(await call(name, { spaceKey }));
     } catch (e) {
       setError(e.message);
     } finally {
@@ -45,6 +45,14 @@ const Dashboard = () => {
   };
 
   if (!view && busy) return <Spinner label="Loading claims" />;
+  if (view?.spaces?.length === 0) {
+    return (
+      <SectionMessage title="Create a space first" appearance="information">
+        <Text>ShortPaid keeps each claim as a Jira ticket. Create a space with the Kanban template, then come back here.</Text>
+      </SectionMessage>
+    );
+  }
+  const options = view?.spaces?.map((s) => ({ value: s.key, label: `${s.name} (${s.key})` }));
 
   return (
     <Stack space="space.300">
@@ -54,6 +62,19 @@ const Dashboard = () => {
         <SectionMessage appearance="warning">
           <Text>{`These claims have details that do not add up and are left out: ${view.broken.join(', ')}`}</Text>
         </SectionMessage>
+      )}
+
+      {options && (
+        <Stack space="space.050">
+          <Label labelFor="space">Space</Label>
+          <Select
+            inputId="space"
+            options={options}
+            value={options.find((o) => o.value === view.spaceKey)}
+            isDisabled={Boolean(busy)}
+            onChange={(o) => run('getDashboard', o.value)}
+          />
+        </Stack>
       )}
 
       <Inline space="space.100">
