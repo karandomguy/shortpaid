@@ -11,7 +11,7 @@ const LOOK = {
 export const LetterLozenge = ({ status }) => <Lozenge appearance={LOOK[status][1]}>{LOOK[status][0]}</Lozenge>;
 
 /** The dispute letter. A person always reads it and approves it or sends it back. */
-export const Letter = ({ letter, busy, run }) => {
+export const Letter = ({ letter, busy, run, problem }) => {
   const [text, setText] = useState(letter.text);
   const [reason, setReason] = useState();
   const approved = letter.status === 'approved';
@@ -56,6 +56,7 @@ export const Letter = ({ letter, busy, run }) => {
           <Textfield id="letter-reason" defaultValue="" onChange={(e) => setReason(e.target.value)} />
         </Stack>
       )}
+      {problem}
       {approved && (
         <Inline>
           <LoadingButton isLoading={busy === 'reopenLetter'} isDisabled={Boolean(busy)} onClick={() => decide('reopenLetter')}>

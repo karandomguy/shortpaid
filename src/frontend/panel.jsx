@@ -122,14 +122,14 @@ const Panel = () => {
       // Shows new links and statuses in the rest of the ticket. Not worth an error if it fails.
       if (name !== 'getPanel') page.refresh().catch(() => {});
     } catch (e) {
-      setError(e.message);
+      setError({ message: e.message, inLetter: name.endsWith('Letter') });
     } finally {
       setBusy(undefined);
     }
   };
   useEffect(() => { run('getPanel'); }, []);
 
-  const problem = error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>;
+  const problem = error && <SectionMessage appearance="error"><Text>{error.message}</Text></SectionMessage>;
   if (view === undefined) return problem || <Spinner label="Checking this claim" />;
   if (view === null) {
     return <Text>This ticket is not a retailer claim. Open ShortPaid in this space to load the sample claims.</Text>;
@@ -141,13 +141,13 @@ const Panel = () => {
   return (
     <Stack space="space.200">
       <Answer claim={claim} />
-      {problem}
+      {!error?.inLetter && problem}
       {claim.proofRequests.map((r) => (
         <MissingProof key={r.doc + r.need} request={r} claim={claim} busy={busy} run={run} />
       ))}
       {claim.lines.length > 0 && <Lines claim={claim} />}
       {claim.letter && (
-        <Letter key={`${claim.letter.basis}-${claim.letter.status}`} letter={claim.letter} busy={busy} run={run} />
+        <Letter key={`${claim.letter.basis}-${claim.letter.status}`} letter={claim.letter} busy={busy} run={run} problem={error?.inLetter && problem} />
       )}
       {claim.history.length > 0 && (
         <Stack space="space.050">
