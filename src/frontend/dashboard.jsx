@@ -1,0 +1,107 @@
+import React, { useEffect, useState } from 'react';
+import ForgeReconciler, {
+  Button, ButtonGroup, DynamicTable, Inline, Link, LoadingButton, Modal, ModalBody, ModalFooter,
+  ModalHeader, ModalTitle, ModalTransition, SectionMessage, Spinner, Stack, Text,
+} from '@forge/react';
+import { Amount, DeadlineLozenge, VerdictLozenge, call } from './shared';
+
+const SAMPLE_SIZE = 10;
+const HEAD = ['Ticket', 'Retailer', 'Answer', 'Held back', 'Fight', 'Accept', 'Unresolved', 'Deadline'];
+
+const Dashboard = () => {
+  const [view, setView] = useState();
+  const [error, setError] = useState();
+  const [busy, setBusy] = useState('getDashboard');
+  const [confirming, setConfirming] = useState(false);
+
+  const run = async (name) => {
+    setBusy(name);
+    setError(undefined);
+    try {
+      setView(await call(name));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(undefined);
+    }
+  };
+  useEffect(() => { run('getDashboard'); }, []);
+
+  if (!view && busy) return <Spinner label="Loading claims" />;
+
+  return (
+    <Stack space="space.300">
+      <Text>Find out which retailer claims to fight, which to accept, and what proof is missing.</Text>
+      {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
+      {view?.broken.length > 0 && (
+        <SectionMessage appearance="warning">
+          <Text>{`These claims have details that do not add up and are left out: ${view.broken.join(', ')}`}</Text>
+        </SectionMessage>
+      )}
+
+      <ButtonGroup>
+        <LoadingButton
+          appearance={view?.claims.length ? 'default' : 'primary'}
+          isLoading={busy === 'loadSample'}
+          isDisabled={Boolean(busy) || !view || view.sampleCount >= SAMPLE_SIZE}
+          onClick={() => run('loadSample')}
+        >
+          Load sample data
+        </LoadingButton>
+        {view?.sampleCount > 0 && (
+          <LoadingButton
+            isLoading={busy === 'removeSample'}
+            isDisabled={Boolean(busy)}
+            onClick={() => setConfirming(true)}
+          >
+            Remove sample data
+          </LoadingButton>
+        )}
+        <LoadingButton isLoading={busy === 'getDashboard'} isDisabled={Boolean(busy)} onClick={() => run('getDashboard')}>
+          Refresh
+        </LoadingButton>
+      </ButtonGroup>
+
+      {view && view.claims.length > 0 && (
+        <Inline space="space.400">
+          <Amount label="Held back" value={view.totals.heldBack} />
+          <Amount label="Fight" value={view.totals.fight} />
+          <Amount label="Accept" value={view.totals.accept} />
+          <Amount label="Waiting for proof" value={view.totals.unresolved} />
+        </Inline>
+      )}
+
+      {view && (
+        <DynamicTable
+          emptyView="No claims yet. Load the sample data to see how ShortPaid works."
+          head={{ cells: HEAD.map((c) => ({ key: c, content: c })) }}
+          rows={view.claims.map((c) => ({
+            key: c.key,
+            cells: [
+              <Link href={`/browse/${c.key}`} openNewTab>{c.key}</Link>,
+              c.retailer, <VerdictLozenge claim={c} />, c.heldBack, c.fight, c.accept, c.unresolved,
+              <DeadlineLozenge claim={c} />,
+            ].map((content, i) => ({ key: `${c.key}-${i}`, content })),
+          }))}
+        />
+      )}
+
+      <ModalTransition>
+        {confirming && (
+          <Modal onClose={() => setConfirming(false)}>
+            <ModalHeader><ModalTitle>Remove sample data?</ModalTitle></ModalHeader>
+            <ModalBody>
+              <Text>This permanently deletes the sample tickets ShortPaid created in this space. Your own tickets stay.</Text>
+            </ModalBody>
+            <ModalFooter>
+              <Button appearance="subtle" onClick={() => setConfirming(false)}>Cancel</Button>
+              <Button appearance="danger" onClick={() => { setConfirming(false); run('removeSample'); }}>Remove</Button>
+            </ModalFooter>
+          </Modal>
+        )}
+      </ModalTransition>
+    </Stack>
+  );
+};
+
+ForgeReconciler.render(<React.StrictMode><Dashboard /></React.StrictMode>);

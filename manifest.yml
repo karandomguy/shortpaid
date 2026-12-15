@@ -1,0 +1,45 @@
+modules:
+  jira:issuePanel:
+    - key: claim-panel
+      resource: panel
+      resolver:
+        function: resolver
+      render: native
+      title: ShortPaid
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  jira:projectPage:
+    - key: claims-dashboard
+      resource: dashboard
+      resolver:
+        function: resolver
+      render: native
+      title: ShortPaid
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  # Lets Jira search find claim tickets with: shortpaidKind = "claim"
+  jira:entityProperty:
+    - key: claim-property
+      entityType: issue
+      propertyKey: shortpaid-claim
+      values:
+        - path: kind
+          type: string
+          searchAlias: shortpaidKind
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: panel
+    path: src/frontend/panel.jsx
+  - key: dashboard
+    path: src/frontend/dashboard.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/db65834b-16be-4216-9981-867c61b8203c

@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { parsePricedLines, parseReceiptLines } from './documents';
+import { claimView, dashboardView, decideTicket, type Ticket } from './records';
+import { sampleClaims } from './sample';
+
+const TODAY = '2026-12-15';
+const tickets: Ticket[] = sampleClaims(TODAY).map((s, i) => ({
+  id: String(100 + i), key: `CLAIM-${i + 2}`, summary: s.summary, record: s.record,
+}));
+
+describe('sample data', () => {
+  it('gives the answers in the plan', () => {
+    const got = tickets.map((t) => {
+      const d = decideTicket(t, tickets, TODAY);
+      return [d.verdict, d.fightCents / 100, d.acceptCents / 100, d.unresolvedCents / 100];
+    });
+    expect(got).toEqual([
+      ['split', 480, 320, 0], ['fight', 1800, 0, 0], ['accept', 0, 550, 0], ['needs_proof', 0, 0, 1200],
+      ['fight', 500, 0, 0], ['accept', 0, 400, 0], ['split', 300, 300, 0], ['fight', 550, 0, 0],
+      ['needs_proof', 0, 0, 1050], ['needs_proof', 800, 0, 200],
+    ]);
+  });
+  it('adds up on the dashboard', () => {
+    const view = dashboardView(tickets, TODAY);
+    expect(view.totals).toEqual({ heldBack: '$8,450.00', fight: '$4,430.00', accept: '$1,570.00', unresolved: '$2,450.00' });
+    expect(view).toMatchObject({ sampleCount: 10, broken: [] });
+  });
+  it('blames the later claim for a repeat, in any order', () => {
+    const d = decideTicket(tickets[7], [...tickets].reverse(), TODAY);
+    expect(d.lines[0].sources).toContain('QM-7301');
+  });
+  it('keeps one broken ticket from hiding the rest', () => {
+    const bad = structuredClone(tickets[0]);
+    bad.key = 'CLAIM-99'; bad.record.claim.deductedCents = -1;
+    const view = dashboardView([...tickets, bad], TODAY);
+    expect(view.broken).toEqual(['CLAIM-99']);
+    expect(view.claims).toHaveLength(10);
+  });
+  it('fits in a Jira ticket property (32 KB)', () => {
+    for (const t of tickets) expect(JSON.stringify(t.record).length).toBeLessThan(32_768);
+  });
+  it('writes deadlines in words', () => {
+    const text = (disputeBy?: string) => {
+      const t = structuredClone(tickets[0]); t.record.claim.disputeBy = disputeBy;
+      return claimView(t, [], TODAY).deadline.text;
+    };
+    expect([text('2026-12-16'), text('2026-12-15'), text('2026-12-13'), text()])
+      .toEqual(['1 day left', 'Last day to dispute', 'Deadline passed 2 days ago', 'No deadline set']);
+  });
+});
+
+describe('documents', () => {
+  it('reads CSV, pasted cells, quotes and money', () => {
+    const want = { ok: true, lines: [{ sku: 'TEE, BLUE', qty: 1200, unitPriceCents: 1999 }] };
+    expect(parsePricedLines('SKU,Qty,Unit Price\r\n"TEE, BLUE","1,200",$19.99\r\n')).toEqual(want);
+    expect(parsePricedLines('﻿sku\tquantity\tprice\nTEE, BLUE\t1200\t19.99\n\n')).toEqual(want);
+  });
+  it('reads receipts and prefers the received column', () => {
+    expect(parseReceiptLines('sku,qty,received\nTEE,500,492')).toEqual({ ok: true, lines: [{ sku: 'TEE', receivedQty: 492 }] });
+  });
+  it('points at every bad row', () => {
+    expect(parsePricedLines('sku,qty,unit price\nA,5,10\nB,,10\n\nA,x,1.999\n,1,1')).toEqual({ ok: false, errors: [
+      'Row 3: quantity is missing', 'Row 5: A is listed twice', 'Row 5: quantity "x" is not valid',
+      'Row 5: unit price "1.999" is not valid', 'Row 6: product is missing',
+    ] });
+  });
+  it('explains missing columns and empty files', () => {
+    expect(parseReceiptLines('sku\nA')).toEqual({ ok: false, errors: ['Row 1: no "received" column'] });
+    expect(parseReceiptLines(' \n')).toEqual({ ok: false, errors: ['The document is empty'] });
+    expect(parseReceiptLines('sku,received')).toEqual({ ok: false, errors: ['There are no rows under the header'] });
+  });
+});
