@@ -250,6 +250,15 @@ describe('Rovo agent actions', async () => {
     const seen: any = await getClaimAction({ context: { jira: { issueKey: keyOf(1) } } });
     expect(seen).toMatchObject({ answer: 'Fight 12 cases, accept 8', letter: { status: 'Waiting for a person to review' } });
   });
+  it('gives the counts behind a claim, so nothing has to be guessed', async () => {
+    expect(await getClaimAction({ claimKey: keyOf(4) })).toMatchObject({
+      retailerSays: [{ product: 'JACKET-RAIN', neverArrived: 25 }],
+      ourDocuments: [{ product: 'JACKET-RAIN', billed: '400 at $48.00 each', received: 'Not on file' }],
+    });
+    expect(await getClaimAction({ claimKey: keyOf(5) })).toMatchObject({
+      retailerSays: [{ overcharged: 100, agreedPrice: '$35.00' }], ourDocuments: [{ ordered: '100 at $40.00 each' }],
+    });
+  });
   it('asks for proof once, and works from the proof task too', async () => {
     const first: any = await requestProofAction({ claimKey: keyOf(4) });
     const task = first.missingProof[0].requestedIn;

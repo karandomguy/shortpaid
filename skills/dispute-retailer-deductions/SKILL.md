@@ -25,7 +25,8 @@ A deduction is money a retailer held back when paying an invoice. ShortPaid comp
 
 1. Call `get-claim`.
 2. Give the answer first, then the reason for each product, then the documents it rests on.
-3. If the deadline has passed, say so before anything else.
+3. A shortage is judged on the whole delivery. `billed` and `received` count every unit on the invoice, not only the units the retailer says are missing.
+4. If the deadline has passed, say so before anything else.
 
 ## Get missing proof
 

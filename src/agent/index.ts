@@ -1,5 +1,6 @@
 // What the Rovo agent and other AI apps can do. They read answers and prepare work.
 // They never decide an amount, approve a letter or contact a retailer.
+import { money } from '../engine/decide';
 import { askForProof, findClaim } from '../service/claims';
 import { UserError } from '../service/errors';
 import { findProject, listClaims, saveClaim } from '../service/jira';
@@ -40,12 +41,32 @@ async function load(payload: Payload): Promise<{ claim: Ticket; all: Ticket[]; p
 
 function describe(claim: Ticket, all: Ticket[]) {
   const v = claimView(claim, all, today());
+  const { claim: says, evidence } = claim.record;
+  const find = <T extends { sku: string }>(lines: T[] | undefined, sku: string) => lines?.find((l) => l.sku === sku);
   return {
     ticket: v.key, claim: v.claimNo, retailer: v.retailer, invoice: v.invoiceNo, answer: v.headline,
     heldBack: v.heldBack, fight: v.fight, accept: v.accept, waitingForProof: v.unresolved, deadline: v.deadline.text,
     products: v.lines.map((l) => ({
       product: l.sku, fight: l.fightQty, accept: l.acceptQty, waiting: l.unresolvedQty, reason: l.reason, documents: l.sources,
     })),
+    // The raw counts, so an AI can explain the claim without guessing what the documents say.
+    retailerSays: says.lines.map((l) => ({
+      product: l.sku,
+      ...(says.type === 'shortage' ? { neverArrived: l.qty } : { overcharged: l.qty, agreedPrice: money(l.claimedUnitPriceCents!) }),
+    })),
+    ourDocuments: says.lines.map(({ sku }) => {
+      const billed = find(evidence.invoice?.lines, sku);
+      const ordered = find(evidence.order?.lines, sku);
+      const received = find(evidence.receipt?.lines, sku);
+      return {
+        product: sku,
+        billed: billed ? `${billed.qty} at ${money(billed.unitPriceCents)} each` : 'Not on file',
+        ...(says.type === 'price' ? { ordered: ordered ? `${ordered.qty} at ${money(ordered.unitPriceCents)} each` : 'Not on file' } : {}),
+        ...(says.type === 'shortage'
+          ? { received: received ? `${received.receivedQty} (${evidence.receipt!.signed ? 'signed' : 'not signed'} receipt)` : 'Not on file' }
+          : {}),
+      };
+    }),
     missingProof: v.proofRequests.map((p) => ({ need: p.need, from: p.team, requestedIn: p.requestedIn ?? 'Not requested yet' })),
     letter: v.letter
       ? { status: LETTER[v.letter.status], text: v.letter.text, ...(v.letter.reason ? { sentBackBecause: v.letter.reason } : {}) }
