@@ -1,7 +1,12 @@
 // The shape of a claim as stored on a Jira ticket, plus the pure logic around it.
 // Nothing here talks to Jira, so all of it can be tested directly.
 import { decide, money } from '../engine/decide';
-import type { Claim, Decision, EarlierClaim, Evidence } from '../engine/types';
+import type {
+  Claim, Decision, EarlierClaim, Evidence, ProofDoc, Team,
+} from '../engine/types';
+import { parsePricedLines, parseReceiptLines } from './documents';
+import { UserError } from './errors';
+import { SAMPLE_PROOFS } from './sample-proofs';
 
 /** Saved as a property on the Jira ticket. Keep in step with jira:entityProperty in manifest.yml. */
 export interface ClaimRecord {
@@ -12,7 +17,16 @@ export interface ClaimRecord {
   /** The day the retailer took the money, as YYYY-MM-DD. Decides which of two claims came first. */
   takenOn: string;
   evidence: Omit<Evidence, 'earlierClaims'>;
+  /** Tasks already created to ask for missing documents. */
+  requests?: { doc: ProofDoc; need: string; key: string }[];
+  /** What changed the answer, newest last. */
+  history?: { on: string; text: string }[];
 }
+
+/** Saved on a task that asks a team for a document. */
+export interface ProofTask { kind: 'proof'; claimKey: string; doc: ProofDoc; team: Team; need: string }
+
+export interface NewProof { doc: ProofDoc; ref: string; signed: boolean; text: string }
 
 export interface Ticket { id: string; key: string; summary: string; record: ClaimRecord }
 
@@ -28,6 +42,58 @@ export function decideTicket(ticket: Ticket, all: Ticket[], today: string): Deci
   return decide(claim, { ...evidence, earlierClaims }, today);
 }
 
+const DOC_NAMES = { receipt: 'Delivery receipt', order: 'Order', invoice: 'Invoice', other: 'Reply' } as const;
+const MAX_HISTORY = 20;
+
+/** Reads a pasted document and returns the claim with it added. The old record is not changed. */
+export function withProof(record: ClaimRecord, proof: NewProof): ClaimRecord {
+  const ref = proof.ref.trim();
+  if (!ref) throw new UserError('Enter the document number.');
+  if (ref.length > 60) throw new UserError('The document number is too long.');
+  if (proof.doc === 'receipt') {
+    const parsed = parseReceiptLines(proof.text);
+    if (!parsed.ok) throw new UserError(summarise(parsed.errors));
+    return { ...record, evidence: { ...record.evidence, receipt: { ref, signed: proof.signed, lines: parsed.lines } } };
+  }
+  if (proof.doc === 'order' || proof.doc === 'invoice') {
+    const parsed = parsePricedLines(proof.text);
+    if (!parsed.ok) throw new UserError(summarise(parsed.errors));
+    return { ...record, evidence: { ...record.evidence, [proof.doc]: { ref, lines: parsed.lines } } };
+  }
+  throw new UserError('This one needs an answer from the retailer, not a document.');
+}
+
+/** Adds a proof, works out the new answer and notes what changed. */
+export function addProof(ticket: Ticket, all: Ticket[], proof: NewProof, today: string): Ticket {
+  const before = titleOf(ticket, decideTicket(ticket, all, today));
+  const updated: Ticket = { ...ticket, record: withProof(ticket.record, proof) };
+  let after: string;
+  try {
+    after = titleOf(updated, decideTicket(updated, all, today));
+  } catch (error) {
+    throw new UserError(`This document does not fit the claim: ${(error as Error).message}.`);
+  }
+  const text = `${DOC_NAMES[proof.doc]} ${proof.ref.trim()} added. `
+    + (before === after ? `Answer stays: ${after}.` : `Answer changed from "${before}" to "${after}".`);
+  updated.record.history = [...(ticket.record.history ?? []), { on: today, text }].slice(-MAX_HISTORY);
+  return updated;
+}
+
+function summarise(errors: string[]): string {
+  const shown = errors.slice(0, 3).join('. ');
+  return errors.length > 3 ? `${shown}. And ${errors.length - 3} more problems.` : `${shown}.`;
+}
+
+/** Shortages read best in cases. Everything else reads best in money. */
+function titleOf(ticket: Ticket, d: Decision): string {
+  if (ticket.record.claim.type !== 'shortage' || d.verdict === 'needs_proof') return d.headline;
+  const fight = d.lines.reduce((n, l) => n + l.fightQty, 0);
+  const accept = d.lines.reduce((n, l) => n + l.acceptQty, 0);
+  const cases = (n: number) => `${n} ${n === 1 ? 'case' : 'cases'}`;
+  if (d.verdict === 'split') return `Fight ${cases(fight)}, accept ${accept}`;
+  return d.verdict === 'fight' ? `Fight all ${cases(fight)}` : `Accept all ${cases(accept)}`;
+}
+
 const LABELS = { fight: 'Fight', accept: 'Accept', split: 'Split', needs_proof: 'Proof missing' } as const;
 
 /** Everything the claim panel shows, already formatted. */
@@ -41,14 +107,21 @@ export function claimView(ticket: Ticket, all: Ticket[], today: string) {
     invoiceNo: claim.invoiceNo,
     verdict: d.verdict,
     verdictLabel: LABELS[d.verdict],
-    headline: d.headline,
+    headline: titleOf(ticket, d),
     heldBack: money(claim.deductedCents),
     fight: money(d.fightCents),
     accept: money(d.acceptCents),
     unresolved: money(d.unresolvedCents),
     deadline: { ...d.deadline, text: deadlineText(d.deadline) },
     lines: d.lines,
-    proofRequests: d.proofRequests,
+    proofRequests: d.proofRequests.map((p) => ({
+      ...p,
+      requestedIn: ticket.record.requests?.find((r) => r.doc === p.doc && r.need === p.need)?.key,
+    })),
+    history: ticket.record.history ?? [],
+    hasUnresolved: d.unresolvedCents > 0,
+    products: claim.lines.map((l) => l.sku),
+    sampleProof: ticket.record.sample ? SAMPLE_PROOFS[ticket.record.sample] : undefined,
   };
 }
 
@@ -69,6 +142,8 @@ export function dashboardView(tickets: Ticket[], today: string) {
       broken.push(ticket.key); // One bad ticket must not hide the rest.
     }
   }
+  // The most urgent claims come first. Claims with no deadline go last.
+  claims.sort((a, b) => (a.deadline.daysLeft ?? Infinity) - (b.deadline.daysLeft ?? Infinity));
   return {
     claims,
     broken,

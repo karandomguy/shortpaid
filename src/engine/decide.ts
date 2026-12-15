@@ -23,7 +23,7 @@ export function decide(claim: Claim, evidence: Evidence, today: string): Decisio
   let outsideLinesCents = claim.deductedCents;
 
   if (!evidence.invoice) {
-    ask({ team: 'finance', need: `Invoice ${claim.invoiceNo}` });
+    ask({ team: 'finance', doc: 'invoice', need: `Invoice ${claim.invoiceNo}` });
   } else {
     lines = claim.lines.map((line) =>
       claim.type === 'shortage'
@@ -34,11 +34,11 @@ export function decide(claim: Claim, evidence: Evidence, today: string): Decisio
     if (explained > claim.deductedCents) {
       // The claim contradicts itself, so no split of the money can be trusted.
       lines = [];
-      ask({ team: 'finance', need: 'A corrected claim from the retailer: its lines add up to more than it deducted' });
+      ask({ team: 'finance', doc: 'other', need: 'A corrected claim from the retailer: its lines add up to more than it deducted' });
     } else {
       outsideLinesCents = claim.deductedCents - explained;
       if (outsideLinesCents > 0) {
-        ask({ team: 'finance', need: `A breakdown from the retailer for ${money(outsideLinesCents)} that no claim line explains` });
+        ask({ team: 'finance', doc: 'other', need: `A breakdown from the retailer for ${money(outsideLinesCents)} that no claim line explains` });
       }
     }
   }
@@ -77,7 +77,7 @@ function decideShortage(
     const need = !receipt ? `Signed delivery receipt for invoice ${claim.invoiceNo}`
       : !receipt.signed ? `A signed copy of delivery receipt ${receipt.ref}`
         : `The received count for ${line.sku}, which is missing from receipt ${receipt.ref}`;
-    ask({ team: 'warehouse', need });
+    ask({ team: 'warehouse', doc: 'receipt', need });
     return split(line.sku, price, 0, 0, line.qty, `Cannot judge yet. Needed: ${need}.`,
       [invoice.ref, ...(receipt ? [receipt.ref] : [])]);
   }
@@ -114,7 +114,7 @@ function decidePrice(
     const need = evidence.order
       ? `The agreed price for ${line.sku}, which is missing from order ${evidence.order.ref}`
       : `Purchase order for invoice ${claim.invoiceNo}, showing the agreed price`;
-    ask({ team: 'sales', need });
+    ask({ team: 'sales', doc: 'order', need });
     return { ...base, unresolvedQty: line.qty, unresolvedCents: total,
       reason: `Cannot judge yet. Needed: ${need}.`, sources: [invoice.ref] };
   }
@@ -146,7 +146,7 @@ function earlierUnits(claim: Claim, sku: string, earlierClaims: EarlierClaim[] =
 
 /** We cannot price a product that is not on the invoice, so its money stays outside the lines. */
 function notBilled(line: ClaimLine, invoiceRef: string, ask: (p: ProofRequest) => void): LineDecision {
-  ask({ team: 'finance', need: `Why ${line.sku} was claimed: it is not on invoice ${invoiceRef}` });
+  ask({ team: 'finance', doc: 'other', need: `Why ${line.sku} was claimed: it is not on invoice ${invoiceRef}` });
   return split(line.sku, 0, 0, 0, line.qty, `${line.sku} is not on the invoice.`, [invoiceRef]);
 }
 

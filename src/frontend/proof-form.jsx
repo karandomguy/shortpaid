@@ -1,0 +1,55 @@
+import React, { useState } from 'react';
+import {
+  Button, ButtonGroup, Checkbox, HelperMessage, Label, LoadingButton, Stack, TextArea, Textfield,
+} from '@forge/react';
+
+const NAMES = { receipt: 'Delivery receipt', order: 'Order', invoice: 'Invoice' };
+
+/** Lets someone paste a missing document. */
+export const ProofForm = ({ doc, claim, busy, onSubmit, onCancel }) => {
+  const [form, setForm] = useState({ ref: '', signed: false, text: '' });
+  const set = (change) => setForm((old) => ({ ...old, ...change }));
+  const sample = claim.sampleProof?.doc === doc ? claim.sampleProof : undefined;
+  const example = doc === 'receipt'
+    ? `sku,received\n${claim.products[0]},100`
+    : `sku,qty,unit price\n${claim.products[0]},100,40.00`;
+
+  return (
+    <Stack space="space.150">
+      <Stack space="space.050">
+        <Label labelFor="proof-ref">{`${NAMES[doc]} number`}</Label>
+        <Textfield id="proof-ref" value={form.ref} onChange={(e) => set({ ref: e.target.value })} />
+      </Stack>
+      <Stack space="space.050">
+        <Label labelFor="proof-text">Paste the rows from your spreadsheet or CSV file</Label>
+        <TextArea id="proof-text" value={form.text} placeholder={example} onChange={(e) => set({ text: e.target.value })} />
+        <HelperMessage>
+          {doc === 'receipt' ? 'Include the header row: sku, received' : 'Include the header row: sku, qty, unit price'}
+        </HelperMessage>
+      </Stack>
+      {doc === 'receipt' && (
+        <Checkbox
+          label="The retailer signed this receipt"
+          isChecked={form.signed}
+          onChange={(e) => set({ signed: e.target.checked })}
+        />
+      )}
+      <ButtonGroup>
+        <LoadingButton
+          appearance="primary"
+          isLoading={busy}
+          isDisabled={!form.ref.trim() || !form.text.trim()}
+          onClick={() => onSubmit({ doc, ...form })}
+        >
+          Add proof
+        </LoadingButton>
+        {sample && (
+          <Button isDisabled={busy} onClick={() => setForm({ ref: sample.ref, signed: sample.signed, text: sample.text })}>
+            Fill in the sample
+          </Button>
+        )}
+        {onCancel && <Button appearance="subtle" isDisabled={busy} onClick={onCancel}>Cancel</Button>}
+      </ButtonGroup>
+    </Stack>
+  );
+};

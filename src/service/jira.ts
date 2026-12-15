@@ -2,15 +2,16 @@
 // so they can only see and change what Jira already allows them to.
 import api, { route, type Route } from '@forge/api';
 import { kvs } from '@forge/kvs';
-import type { ClaimRecord, Ticket } from './records';
+import type { ProofRequest } from '../engine/types';
+import { UserError } from './errors';
+import type { ClaimRecord, ProofTask, Ticket } from './records';
 import type { SampleClaim } from './sample';
 
 const PROPERTY = 'shortpaid-claim';
+const PROOF_PROPERTY = 'shortpaid-proof';
+const PANEL_KEY = 'claim-panel'; // Keep in step with manifest.yml.
 const PAGE_SIZE = 100;
 const MAX_CLAIMS = 1_000;
-
-/** An error whose message is safe and useful to show to the user. */
-export class UserError extends Error {}
 
 async function jira(path: Route, options: { method?: string; body?: unknown } = {}): Promise<any> {
   const response = await api.asUser().requestJira(path, {
@@ -21,14 +22,13 @@ async function jira(path: Route, options: { method?: string; body?: unknown } = 
   const text = await response.text();
   if (!response.ok) {
     console.error(`Jira answered ${response.status}: ${text.slice(0, 500)}`);
-    const error = new UserError(
+    throw new UserError(
       response.status === 401 || response.status === 403
         ? 'You do not have permission to do this in Jira.'
         : response.status === 404 ? 'Jira could not find this item, or you cannot see it.'
           : `Jira could not finish this (error ${response.status}). Please try again.`,
+      response.status,
     );
-    (error as any).status = response.status;
-    throw error;
   }
   return text ? JSON.parse(text) : undefined;
 }
@@ -48,7 +48,7 @@ export async function listClaims(project: { id: string }): Promise<Ticket[]> {
         fields: ['summary'],
         properties: [PROPERTY],
         maxResults: PAGE_SIZE,
-        ...(sampleIds.length ? { reconcileIssues: sampleIds.map(Number) } : {}),
+        ...(sampleIds.length ? { reconcileIssues: sampleIds.slice(0, 50).map(Number) } : {}),
         ...(nextPageToken ? { nextPageToken } : {}),
       },
     });
@@ -63,20 +63,54 @@ export async function listClaims(project: { id: string }): Promise<Ticket[]> {
   return tickets;
 }
 
-/** Returns nothing if the ticket is not a ShortPaid claim. */
-export async function readClaim(issueKey: string): Promise<Ticket | undefined> {
-  const issue = await jira(route`/rest/api/3/issue/${issueKey}?fields=summary&properties=${PROPERTY}`);
+/** What ShortPaid knows about one ticket: a claim, a task asking for proof, or nothing. */
+export async function readTicket(issueKey: string): Promise<{ claim?: Ticket; proof?: ProofTask }> {
+  const issue = await jira(route`/rest/api/3/issue/${issueKey}?fields=summary&properties=${PROPERTY},${PROOF_PROPERTY}`);
   const record = issue.properties?.[PROPERTY];
-  return record?.kind === 'claim'
-    ? { id: issue.id, key: issue.key, summary: issue.fields.summary, record } : undefined;
+  const proof = issue.properties?.[PROOF_PROPERTY];
+  return {
+    claim: record?.kind === 'claim' ? { id: issue.id, key: issue.key, summary: issue.fields.summary, record } : undefined,
+    proof: proof?.kind === 'proof' ? proof : undefined,
+  };
+}
+
+export async function exists(issueKey: string): Promise<boolean> {
+  try {
+    await jira(route`/rest/api/3/issue/${issueKey}?fields=summary`);
+    return true;
+  } catch (error) {
+    if ((error as UserError).status === 404) return false;
+    throw error;
+  }
+}
+
+async function setProperty(issueKey: string, key: string, value: unknown): Promise<void> {
+  await jira(route`/rest/api/3/issue/${issueKey}/properties/${key}`, { method: 'PUT', body: value });
 }
 
 export async function saveClaim(issueKey: string, record: ClaimRecord): Promise<void> {
-  await jira(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY}`, { method: 'PUT', body: record });
+  await setProperty(issueKey, PROPERTY, record);
 }
 
-export async function createClaims(project: { id: string }, claims: SampleClaim[]): Promise<void> {
-  if (claims.length === 0) return;
+/**
+ * Opens the ShortPaid panel on a ticket, as if someone had picked it from the Apps menu.
+ * Jira has no official way to do this, so a failure is logged and ignored.
+ */
+async function openPanel(issueKey: string, localId: string): Promise<void> {
+  const base = /^(ari:cloud:ecosystem::extension\/[^/]+\/[^/]+\/static\/)/.exec(localId ?? '')?.[1];
+  if (!base) return;
+  try {
+    await setProperty(issueKey, base + PANEL_KEY, [
+      { added: Date.now(), id: Math.random().toString(16).slice(2, 10).padEnd(8, '0'), collapsed: false },
+    ]);
+  } catch (error) {
+    console.warn(`Could not open the panel on ${issueKey}`, error);
+  }
+}
+
+interface NewTicket { summary: string; paragraphs: string[] }
+
+async function createTickets(project: { id: string }, tickets: NewTicket[]): Promise<{ id: string; key: string }[]> {
   const types = (await jira(route`/rest/api/3/issue/createmeta/${project.id}/issuetypes`)).issueTypes
     .filter((t: any) => !t.subtask && (t.hierarchyLevel ?? 0) === 0);
   const type = types.find((t: any) => t.name === 'Task') ?? types[0];
@@ -85,46 +119,94 @@ export async function createClaims(project: { id: string }, claims: SampleClaim[
   const created = await jira(route`/rest/api/3/issue/bulk`, {
     method: 'POST',
     body: {
-      issueUpdates: claims.map((c) => ({
+      issueUpdates: tickets.map((t) => ({
         fields: {
           project: { id: project.id },
           issuetype: { id: type.id },
-          summary: c.summary,
+          summary: t.summary.slice(0, 250),
           description: {
             type: 'doc', version: 1,
-            content: [{ type: 'paragraph', content: [{ type: 'text', text: c.description }] }],
+            content: t.paragraphs.map((text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })),
           },
         },
       })),
     },
   });
   if (created.errors?.length) {
+    // Without every ticket we cannot tell which is which, so undo and report.
     console.error(`Some tickets were not created: ${JSON.stringify(created.errors).slice(0, 500)}`);
+    await deleteTickets(created.issues.map((i: any) => i.id));
+    throw new UserError('Jira refused some tickets, so nothing was added. This space may have extra required fields.');
   }
-
-  // Remember the ids first, so "Remove sample data" still works if a later call fails.
-  const ids: string[] = created.issues.map((i: any) => i.id);
-  const known = (await kvs.get<string[]>(sampleIdsKey(project.id))) ?? [];
-  // Keep the newest: Jira accepts at most 50 ids in one search.
-  await kvs.set(sampleIdsKey(project.id), [...known, ...ids].slice(-50));
-
-  if (created.errors?.length) {
-    // Without every ticket we cannot tell which claim belongs to which, so undo and report.
-    await deleteTickets(ids);
-    throw new UserError('Jira refused some sample tickets, so nothing was added. This space may have extra required fields.');
-  }
-  await Promise.all(created.issues.map((issue: any, i: number) => saveClaim(issue.key, claims[i].record)));
+  return created.issues;
 }
 
-export async function removeSampleTickets(project: { id: string }): Promise<number> {
-  const ids = (await kvs.get<string[]>(sampleIdsKey(project.id))) ?? [];
-  await deleteTickets(ids);
+/** Remembers sample tickets, so "Remove sample data" deletes exactly those. */
+async function rememberSample(project: { id: string }, ids: string[]): Promise<void> {
+  const known = (await kvs.get<string[]>(sampleIdsKey(project.id))) ?? [];
+  await kvs.set(sampleIdsKey(project.id), [...known, ...ids]);
+}
+
+export async function createClaims(project: { id: string }, claims: SampleClaim[], localId: string): Promise<void> {
+  if (claims.length === 0) return;
+  const created = await createTickets(project, claims.map((c) => ({ summary: c.summary, paragraphs: [c.description] })));
+  // Remember them first, so they can still be removed if a later call fails.
+  await rememberSample(project, created.map((i) => i.id));
+  await Promise.all(created.map(async (issue, i) => {
+    await saveClaim(issue.key, claims[i].record);
+    await openPanel(issue.key, localId);
+  }));
+}
+
+/** Creates a task that asks a team for a document, and links it to the claim. */
+export async function createProofTask(
+  project: { id: string }, claim: Ticket, request: ProofRequest, localId: string,
+): Promise<string> {
+  const { retailer, id: claimNo } = claim.record.claim;
+  const [task] = await createTickets(project, [{
+    summary: `${request.team[0].toUpperCase()}${request.team.slice(1)}: ${request.need}`,
+    paragraphs: [
+      `${retailer} held back money on claim ${claimNo} (${claim.key}). We need this to answer it: ${request.need}.`,
+      request.doc === 'other'
+        ? `Please sort this out with the retailer and reply on ${claim.key}.`
+        : 'Open the ShortPaid panel on this task and paste the document there. The claim updates by itself.',
+    ],
+  }]);
+  if (claim.record.sample) await rememberSample(project, [task.id]);
+  const proof: ProofTask = { kind: 'proof', claimKey: claim.key, doc: request.doc, team: request.team, need: request.need };
+  await setProperty(task.key, PROOF_PROPERTY, proof);
+  await openPanel(task.key, localId);
+  try {
+    await jira(route`/rest/api/3/issueLink`, {
+      method: 'POST',
+      body: { type: { name: 'Relates' }, inwardIssue: { key: claim.key }, outwardIssue: { key: task.key } },
+    });
+  } catch (error) {
+    console.warn('Could not link the task to the claim', error); // Some sites turn links off.
+  }
+  return task.key;
+}
+
+/** Moves a finished task to Done, if its workflow allows that. */
+export async function finishTask(issueKey: string): Promise<void> {
+  try {
+    const { transitions } = await jira(route`/rest/api/3/issue/${issueKey}/transitions`);
+    const done = transitions.find((t: any) => t.to?.statusCategory?.key === 'done');
+    if (done) {
+      await jira(route`/rest/api/3/issue/${issueKey}/transitions`, { method: 'POST', body: { transition: { id: done.id } } });
+    }
+  } catch (error) {
+    console.warn(`Could not close ${issueKey}`, error);
+  }
+}
+
+export async function removeSampleTickets(project: { id: string }): Promise<void> {
+  await deleteTickets((await kvs.get<string[]>(sampleIdsKey(project.id))) ?? []);
   await kvs.delete(sampleIdsKey(project.id));
-  return ids.length;
 }
 
 async function deleteTickets(ids: string[]): Promise<void> {
   const results = await Promise.allSettled(ids.map((id) => jira(route`/rest/api/3/issue/${id}`, { method: 'DELETE' })));
-  const failed = results.find((r) => r.status === 'rejected' && (r.reason as any).status !== 404);
+  const failed = results.find((r) => r.status === 'rejected' && r.reason.status !== 404);
   if (failed) throw (failed as PromiseRejectedResult).reason; // 404 means it is already gone.
 }

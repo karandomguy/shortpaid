@@ -3,8 +3,8 @@ import { Lozenge, Stack, Text } from '@forge/react';
 import { invoke } from '@forge/bridge';
 
 /** Calls the backend and turns a reported problem into an error the screen can show. */
-export const call = async (name) => {
-  const { data, error } = await invoke(name);
+export const call = async (name, payload) => {
+  const { data, error } = await invoke(name, payload);
   if (error) throw new Error(error);
   return data;
 };

@@ -25,6 +25,16 @@ describe('sample data', () => {
     expect(view.totals).toEqual({ heldBack: '$8,450.00', fight: '$4,430.00', accept: '$1,570.00', unresolved: '$2,450.00' });
     expect(view).toMatchObject({ sampleCount: 10, broken: [] });
   });
+  it('puts the answer in cases for shortages and money for prices', () => {
+    const view = (n: number) => claimView(tickets[n - 1], tickets, TODAY).headline;
+    expect([1, 2, 3, 4, 7].map(view)).toEqual([
+      'Fight 12 cases, accept 8', 'Fight all 30 cases', 'Accept all 10 cases', 'Proof missing for $1,200.00', 'Fight $300.00, accept $300.00',
+    ]);
+  });
+  it('lists the most urgent claims first', () => {
+    const left = dashboardView(tickets, TODAY).claims.map((c) => c.deadline.daysLeft!);
+    expect(left).toEqual([...left].sort((a, b) => a - b));
+  });
   it('blames the later claim for a repeat, in any order', () => {
     const d = decideTicket(tickets[7], [...tickets].reverse(), TODAY);
     expect(d.lines[0].sources).toContain('QM-7301');

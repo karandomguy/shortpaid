@@ -52,7 +52,10 @@ export interface LineDecision {
   sources: string[];
 }
 
-export interface ProofRequest { team: Team; need: string }
+/** The document that would settle it. 'other' means a person has to sort it out with the retailer. */
+export type ProofDoc = 'receipt' | 'order' | 'invoice' | 'other';
+
+export interface ProofRequest { team: Team; doc: ProofDoc; need: string }
 
 export type Verdict = 'fight' | 'accept' | 'split' | 'needs_proof';
 
