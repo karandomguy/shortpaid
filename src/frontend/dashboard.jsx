@@ -3,6 +3,7 @@ import ForgeReconciler, {
   Button, DynamicTable, Inline, Link, LoadingButton, Modal, ModalBody, ModalFooter,
   ModalHeader, ModalTitle, ModalTransition, SectionMessage, Spinner, Stack, Text,
 } from '@forge/react';
+import { rovo } from '@forge/bridge';
 import { LetterLozenge } from './letter';
 import { Amount, DeadlineLozenge, VerdictLozenge, call } from './shared';
 
@@ -14,6 +15,7 @@ const Dashboard = () => {
   const [error, setError] = useState();
   const [busy, setBusy] = useState('getDashboard');
   const [confirming, setConfirming] = useState(false);
+  const [hasRovo, setHasRovo] = useState(false);
 
   const run = async (name) => {
     setBusy(name);
@@ -26,7 +28,21 @@ const Dashboard = () => {
       setBusy(undefined);
     }
   };
-  useEffect(() => { run('getDashboard'); }, []);
+  useEffect(() => {
+    run('getDashboard');
+    rovo.isEnabled().then(setHasRovo).catch(() => {}); // Without Rovo, everything else still works.
+  }, []);
+
+  const askAgent = async () => {
+    try {
+      // Keep the name and key in step with manifest.yml.
+      await rovo.open({
+        type: 'forge', agentName: 'ShortPaid', agentKey: 'shortpaid-agent', prompt: 'Which claims should we fight first?',
+      });
+    } catch {
+      setError('Could not open Rovo. You can also open it with Ask Rovo at the top, then choose ShortPaid.');
+    }
+  };
 
   if (!view && busy) return <Spinner label="Loading claims" />;
 
@@ -61,6 +77,7 @@ const Dashboard = () => {
         <LoadingButton isLoading={busy === 'getDashboard'} isDisabled={Boolean(busy)} onClick={() => run('getDashboard')}>
           Refresh
         </LoadingButton>
+        {hasRovo && view?.claims.length > 0 && <Button onClick={askAgent}>Ask the ShortPaid agent</Button>}
       </Inline>
 
       {view && view.claims.length > 0 && (

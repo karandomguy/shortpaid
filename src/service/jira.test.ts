@@ -33,6 +33,7 @@ vi.mock('@forge/api', async (original) => {
         && (!fake.lagging || data.reconcileIssues?.includes(Number(i.id))));
       return reply(200, { issues });
     }
+    if (path.includes('/project/')) return path.endsWith('/CLAIM') ? reply(200, { id: '10001' }) : reply(404, {});
     if (path.includes('/createmeta/')) return reply(200, { issueTypes: [{ id: '9', name: 'Epic', hierarchyLevel: 1 }, { id: '1', name: 'Task' }] });
     if (path.endsWith('/issueLink')) { fake.links.push(data); return reply(201); }
     if (path.endsWith('/comment')) {
@@ -90,7 +91,7 @@ describe('jira service', async () => {
     await createClaims(project, sample());
     await removeSampleTickets(project);
     expect([...fake.issues.keys()]).toEqual(['1']);
-    expect(await readTicket('CLAIM-1')).toEqual({});
+    expect(await readTicket('CLAIM-1')).toMatchObject({ claim: undefined, proof: undefined });
   });
   it('copes when someone already deleted a sample ticket', async () => {
     await createClaims(project, sample());
@@ -212,7 +213,9 @@ describe('proof chasing', async () => {
     expect(fixed).toMatchObject({ status: 'approved' });
     expect(fixed.reason).toBeUndefined();
     expect(fixed.text).toContain('Thank you.');
-    expect((await press('reopenLetter', key, fixed)).claim.letter.status).toBe('ready');
+    const open = (await press('reopenLetter', key, fixed)).claim.letter;
+    expect(open.status).toBe('ready');
+    expect(open.text).toContain('Thank you.');
     expect((await press('getDashboard')).claims.find((c: any) => c.key === key).letterStatus).toBe('ready');
   });
   it('removes proof tasks along with the sample', async () => {
@@ -221,5 +224,55 @@ describe('proof chasing', async () => {
     await press('requestProof', claimKey, request);
     await press('removeSample');
     expect(fake.issues.size).toBe(0);
+  });
+});
+
+describe('Rovo agent actions', async () => {
+  const { draftLetterAction, getClaimAction, listClaimsAction, requestProofAction } = await import('../agent');
+  const { createClaims } = await import('./jira');
+  const { sampleClaims } = await import('./sample');
+  const keyOf = (sample: number) => [...fake.issues.values()].find((i) => i.properties['shortpaid-claim']?.sample === sample)!.key;
+
+  beforeEach(async () => {
+    fake.issues.clear(); fake.store.clear(); fake.links.length = 0; fake.comments.length = 0; fake.refuse = ''; fake.lagging = false;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await createClaims(project, sampleClaims(new Date().toISOString().slice(0, 10)));
+  });
+
+  it('lists claims with the same totals as the dashboard, with or without a space', async () => {
+    for (const payload of [{ projectKey: 'claim' }, {}]) {
+      const list: any = await listClaimsAction(payload);
+      expect(list.totals).toEqual({ heldBack: '$8,450.00', fight: '$4,430.00', accept: '$1,570.00', waitingForProof: '$2,450.00' });
+      expect(list.claims[0]).toMatchObject({ answer: 'Proof missing for $1,200.00', deadline: '3 days left' });
+    }
+  });
+  it('reads the claim the person is looking at', async () => {
+    const seen: any = await getClaimAction({ context: { jira: { issueKey: keyOf(1) } } });
+    expect(seen).toMatchObject({ answer: 'Fight 12 cases, accept 8', letter: { status: 'Waiting for a person to review' } });
+  });
+  it('asks for proof once, and works from the proof task too', async () => {
+    const first: any = await requestProofAction({ claimKey: keyOf(4) });
+    const task = first.missingProof[0].requestedIn;
+    expect(task).toMatch(/^CLAIM-/);
+    const again: any = await requestProofAction({ claimKey: task });
+    expect(again.missingProof[0].requestedIn).toBe(task);
+    expect(fake.issues.size).toBe(11);
+    expect(await requestProofAction({ claimKey: keyOf(2) })).toMatchObject({ result: expect.stringContaining('Nothing to ask for') });
+  });
+  it('saves wording for review but never a wrong amount, and never approves', async () => {
+    const claimKey = keyOf(1);
+    const { letter }: any = await getClaimAction({ claimKey });
+    const polite = `${letter.text}\n\nThank you for your help.`;
+    expect(await draftLetterAction({ claimKey, letter: polite })).toMatchObject({ result: expect.stringContaining('A person must now review') });
+    expect(await getClaimAction({ claimKey })).toMatchObject({ letter: { status: 'Waiting for a person to review', text: polite } });
+    expect(await draftLetterAction({ claimKey, letter: polite.replaceAll('$480.00', '$800.01') }))
+      .toEqual({ error: 'The letter says $800.01, but that amount is not in this claim.' });
+    expect(fake.comments).toHaveLength(0);
+  });
+  it('gives a clear error for bad or unknown keys', async () => {
+    expect(await getClaimAction({ claimKey: '../1' })).toEqual({ error: 'Give a valid ticket key, for example CLAIM-12.' });
+    expect(await getClaimAction({})).toMatchObject({ error: expect.stringContaining('valid ticket key') });
+    expect(await listClaimsAction({ projectKey: 'NOPE' })).toMatchObject({ error: expect.stringContaining('could not find') });
+    expect(await draftLetterAction({ claimKey: keyOf(3), letter: 'x' })).toEqual({ error: 'There is nothing to dispute on this claim.' });
   });
 });

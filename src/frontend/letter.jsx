@@ -40,7 +40,7 @@ export const Letter = ({ letter, busy, run }) => {
         <TextArea
           id="letter-text"
           minimumRows={12}
-          value={text}
+          defaultValue={letter.text} // Not `value`: redrawing while someone types fast loses letters.
           isReadOnly={approved}
           onChange={(e) => setText(e.target.value)}
         />
@@ -53,7 +53,7 @@ export const Letter = ({ letter, busy, run }) => {
       {reason !== undefined && (
         <Stack space="space.050">
           <Label labelFor="letter-reason">What needs to change?</Label>
-          <Textfield id="letter-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <Textfield id="letter-reason" defaultValue="" onChange={(e) => setReason(e.target.value)} />
         </Stack>
       )}
       {approved && (

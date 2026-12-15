@@ -1,7 +1,8 @@
 import Resolver from '@forge/resolver';
+import { askForProof, findClaim } from '../service/claims';
 import { UserError } from '../service/errors';
 import {
-  commentLetter, createClaims, createProofTask, exists, finishTask, listClaims, readTicket, removeSampleTickets, saveClaim,
+  commentLetter, createClaims, finishTask, listClaims, readTicket, removeSampleTickets, saveClaim,
 } from '../service/jira';
 import { addProof, claimView, dashboardView, decideLetter } from '../service/records';
 import { sampleClaims } from '../service/sample';
@@ -20,13 +21,6 @@ const define = (name, run) => resolver.define(name, async ({ context, payload })
 });
 
 const dashboard = async (project) => dashboardView(await listClaims(project), today());
-
-/** Finds the claim behind a ticket, whether it is the claim itself or a task asking for its proof. */
-const findClaim = async (issueKey) => {
-  const { claim, proof } = await readTicket(issueKey);
-  if (claim || !proof) return { claim };
-  return { claim: (await readTicket(proof.claimKey)).claim, proof };
-};
 
 const panelView = (claim, proof, all) => {
   if (!claim) return null;
@@ -49,13 +43,8 @@ define('requestProof', async ({ issue, project }, { doc, need }) => {
   const request = claimView(claim, all, today()).proofRequests.find((p) => p.doc === doc && p.need === need);
   if (!request) throw new UserError('This proof is no longer needed. Press Recheck.');
 
-  if (!request.requestedIn || !(await exists(request.requestedIn))) {
-    const key = await createProofTask(project, claim, request);
-    const others = (claim.record.requests ?? []).filter((r) => r.doc !== doc || r.need !== need);
-    claim.record = { ...claim.record, requests: [...others, { doc, need, key }] };
-    await saveClaim(claim.key, claim.record);
-  }
-  return panelView(claim, undefined, all);
+  const asked = await askForProof(project, claim, request);
+  return panelView(asked, undefined, all.map((t) => (t.key === asked.key ? asked : t)));
 });
 
 define('addProof', async ({ issue, project }, { doc, ref, signed, text }) => {

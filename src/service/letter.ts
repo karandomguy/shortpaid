@@ -6,15 +6,15 @@ import { UserError } from './errors';
 
 const MAX_LETTER = 10_000;
 
-/** Saved on the claim once someone has approved the letter or sent it back. */
+/** Saved on the claim once someone has changed, approved or sent back the letter. */
 export interface SavedLetter {
-  status: 'approved' | 'rejected';
+  status: 'draft' | 'approved' | 'rejected';
   text: string;
   /** Which answer the letter was written for. If the answer changes, this no longer matches. */
   basis: string;
-  /** Jira account id of the person who decided. */
-  by: string;
-  on: string;
+  /** Jira account id of the person who approved it or sent it back. */
+  by?: string;
+  on?: string;
   /** Why it was sent back. */
   reason?: string;
 }
@@ -35,7 +35,10 @@ export function letterView(claim: Claim, decision: Decision, saved?: SavedLetter
   if (decision.fightCents === 0) return undefined;
   const text = draftLetter(claim, decision);
   const basis = createHash('sha256').update(text).digest('hex').slice(0, 16);
-  if (saved?.basis === basis) return { ...saved, outdated: false };
+  if (saved?.basis === basis) {
+    const { status, ...rest } = saved;
+    return { ...rest, status: status === 'draft' ? 'ready' : status, outdated: false };
+  }
   return { status: 'ready', text, basis, outdated: saved?.status === 'approved' };
 }
 

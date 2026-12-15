@@ -6,7 +6,7 @@ import type {
 } from '../engine/types';
 import { parsePricedLines, parseReceiptLines } from './documents';
 import { UserError } from './errors';
-import { checkLetter, letterView, type SavedLetter } from './letter';
+import { checkLetter, letterView, type LetterView, type SavedLetter } from './letter';
 import { SAMPLE_PROOFS } from './sample-proofs';
 
 /** Saved as a property on the Jira ticket. Keep in step with jira:entityProperty in manifest.yml. */
@@ -99,7 +99,9 @@ export function decideLetter(
   }
   if (action === 'reopen') {
     if (current.status !== 'approved') throw new UserError('This letter is already open. Press Recheck.');
-    return { ...ticket, record: noted({ ...ticket.record, letter: undefined }, 'Letter reopened for changes.', today) };
+    return { ...ticket, record: noted({
+      ...ticket.record, letter: { status: 'draft', text: current.text, basis: current.basis },
+    }, 'Letter reopened for changes.', today) };
   }
   if (current.status === 'approved') throw new UserError('Someone already approved this letter. Press Recheck.');
 
@@ -127,6 +129,19 @@ function titleOf(ticket: Ticket, d: Decision): string {
   const cases = (n: number) => `${n} ${n === 1 ? 'case' : 'cases'}`;
   if (d.verdict === 'split') return `Fight ${cases(fight)}, accept ${accept}`;
   return d.verdict === 'fight' ? `Fight all ${cases(fight)}` : `Accept all ${cases(accept)}`;
+}
+
+/** Saves new wording for a person to review. Used by the Rovo agent, which can never approve. */
+export function draftWording(ticket: Ticket, all: Ticket[], text: string, today: string): Ticket {
+  const { claim } = ticket.record;
+  const decision = decideTicket(ticket, all, today);
+  const current = letterView(claim, decision, ticket.record.letter);
+  if (!current) throw new UserError('There is nothing to dispute on this claim.');
+  if (current.status === 'approved') {
+    throw new UserError('A person already approved this letter. They must press "Change this letter" in the ShortPaid panel first.');
+  }
+  const letter: SavedLetter = { status: 'draft', basis: current.basis, text: checkLetter(text, claim, decision) };
+  return { ...ticket, record: noted({ ...ticket.record, letter }, 'New wording drafted for review.', today) };
 }
 
 const LABELS = { fight: 'Fight', accept: 'Accept', split: 'Split', needs_proof: 'Proof missing' } as const;
@@ -164,7 +179,7 @@ export function claimView(ticket: Ticket, all: Ticket[], today: string) {
 /** Everything the dashboard shows, already formatted. */
 export function dashboardView(tickets: Ticket[], today: string) {
   const totals = { heldBack: 0, fight: 0, accept: 0, unresolved: 0 };
-  const claims: (Omit<ReturnType<typeof claimView>, 'letter'> & { letterStatus?: string })[] = [];
+  const claims: (Omit<ReturnType<typeof claimView>, 'letter'> & { letterStatus?: LetterView['status'] })[] = [];
   const broken: string[] = [];
   for (const ticket of tickets) {
     try {

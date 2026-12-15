@@ -35,16 +35,17 @@ async function jira(path: Route, options: { method?: string; body?: unknown } = 
 
 const sampleIdsKey = (projectId: string) => `sample-tickets-${projectId}`;
 
-export async function listClaims(project: { id: string }): Promise<Ticket[]> {
+/** Claims in one space, or in every space the person can see. */
+export async function listClaims(project?: { id: string }): Promise<Ticket[]> {
   // Search can lag a few seconds behind new tickets. Naming the sample ids makes Jira include them.
-  const sampleIds = (await kvs.get<string[]>(sampleIdsKey(project.id))) ?? [];
+  const sampleIds = project ? (await kvs.get<string[]>(sampleIdsKey(project.id))) ?? [] : [];
   const tickets: Ticket[] = [];
   let nextPageToken: string | undefined;
   do {
     const page = await jira(route`/rest/api/3/search/jql`, {
       method: 'POST',
       body: {
-        jql: `project = ${Number(project.id)} AND shortpaidKind = "claim" ORDER BY created ASC`,
+        jql: `${project ? `project = ${Number(project.id)} AND ` : ''}shortpaidKind = "claim" ORDER BY created ASC`,
         fields: ['summary'],
         properties: [PROPERTY],
         maxResults: PAGE_SIZE,
@@ -64,14 +65,21 @@ export async function listClaims(project: { id: string }): Promise<Ticket[]> {
 }
 
 /** What ShortPaid knows about one ticket: a claim, a task asking for proof, or nothing. */
-export async function readTicket(issueKey: string): Promise<{ claim?: Ticket; proof?: ProofTask }> {
-  const issue = await jira(route`/rest/api/3/issue/${issueKey}?fields=summary&properties=${PROPERTY},${PROOF_PROPERTY}`);
+export async function readTicket(issueKey: string): Promise<{
+  claim?: Ticket; proof?: ProofTask; project: { id: string };
+}> {
+  const issue = await jira(route`/rest/api/3/issue/${issueKey}?fields=summary,project&properties=${PROPERTY},${PROOF_PROPERTY}`);
   const record = issue.properties?.[PROPERTY];
   const proof = issue.properties?.[PROOF_PROPERTY];
   return {
     claim: record?.kind === 'claim' ? { id: issue.id, key: issue.key, summary: issue.fields.summary, record } : undefined,
     proof: proof?.kind === 'proof' ? proof : undefined,
+    project: issue.fields.project,
   };
+}
+
+export async function findProject(projectKey: string): Promise<{ id: string }> {
+  return jira(route`/rest/api/3/project/${projectKey}`);
 }
 
 export async function exists(issueKey: string): Promise<boolean> {
