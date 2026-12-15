@@ -84,32 +84,24 @@ export async function exists(issueKey: string): Promise<boolean> {
   }
 }
 
-async function setProperty(issueKey: string, key: string, value: unknown): Promise<void> {
-  await jira(route`/rest/api/3/issue/${issueKey}/properties/${key}`, { method: 'PUT', body: value });
-}
-
 export async function saveClaim(issueKey: string, record: ClaimRecord): Promise<void> {
-  await setProperty(issueKey, PROPERTY, record);
+  await jira(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY}`, { method: 'PUT', body: record });
 }
 
 /**
- * Opens the ShortPaid panel on a ticket, as if someone had picked it from the Apps menu.
- * Jira has no official way to do this, so a failure is logged and ignored.
+ * Makes the ShortPaid panel open by itself on a new ticket, as if someone had picked it from the Apps menu.
+ * Jira has no official way to do this. If it ever stops working, the panel is still in the Apps menu.
+ * It must be sent while creating the ticket: the name contains slashes, which Forge refuses in an address.
  */
-async function openPanel(issueKey: string): Promise<void> {
-  try {
-    // ari:cloud:ecosystem::environment/{app}/{environment} -> ari:cloud:ecosystem::extension/{app}/{environment}/static/{module}
-    const environment = getAppContext().environmentAri.toString();
-    const key = `${environment.replace('::environment/', '::extension/')}/static/${PANEL_KEY}`;
-    await setProperty(issueKey, key, [
-      { added: Date.now(), id: Math.random().toString(16).slice(2, 10).padEnd(8, '0'), collapsed: false },
-    ]);
-  } catch (error) {
-    console.warn(`Could not open the panel on ${issueKey}`, error);
-  }
+function openPanel() {
+  const environment = getAppContext().environmentAri.toString();
+  return {
+    key: `${environment.replace('::environment/', '::extension/')}/static/${PANEL_KEY}`,
+    value: [{ added: Date.now(), id: Math.random().toString(16).slice(2, 10).padEnd(8, '0'), collapsed: false }],
+  };
 }
 
-interface NewTicket { summary: string; paragraphs: string[] }
+interface NewTicket { summary: string; paragraphs: string[]; property: { key: string; value: unknown } }
 
 async function createTickets(project: { id: string }, tickets: NewTicket[]): Promise<{ id: string; key: string }[]> {
   const types = (await jira(route`/rest/api/3/issue/createmeta/${project.id}/issuetypes`)).issueTypes
@@ -130,6 +122,7 @@ async function createTickets(project: { id: string }, tickets: NewTicket[]): Pro
             content: t.paragraphs.map((text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })),
           },
         },
+        properties: [t.property, openPanel()],
       })),
     },
   });
@@ -150,13 +143,10 @@ async function rememberSample(project: { id: string }, ids: string[]): Promise<v
 
 export async function createClaims(project: { id: string }, claims: SampleClaim[]): Promise<void> {
   if (claims.length === 0) return;
-  const created = await createTickets(project, claims.map((c) => ({ summary: c.summary, paragraphs: [c.description] })));
-  // Remember them first, so they can still be removed if a later call fails.
+  const created = await createTickets(project, claims.map((c) => ({
+    summary: c.summary, paragraphs: [c.description], property: { key: PROPERTY, value: c.record },
+  })));
   await rememberSample(project, created.map((i) => i.id));
-  await Promise.all(created.map(async (issue, i) => {
-    await saveClaim(issue.key, claims[i].record);
-    await openPanel(issue.key);
-  }));
 }
 
 /** Creates a task that asks a team for a document, and links it to the claim. */
@@ -164,6 +154,7 @@ export async function createProofTask(
   project: { id: string }, claim: Ticket, request: ProofRequest,
 ): Promise<string> {
   const { retailer, id: claimNo } = claim.record.claim;
+  const proof: ProofTask = { kind: 'proof', claimKey: claim.key, doc: request.doc, team: request.team, need: request.need };
   const [task] = await createTickets(project, [{
     summary: `${request.team[0].toUpperCase()}${request.team.slice(1)}: ${request.need}`,
     paragraphs: [
@@ -172,11 +163,9 @@ export async function createProofTask(
         ? `Please sort this out with the retailer and reply on ${claim.key}.`
         : 'Open the ShortPaid panel on this task and paste the document there. The claim updates by itself.',
     ],
+    property: { key: PROOF_PROPERTY, value: proof },
   }]);
   if (claim.record.sample) await rememberSample(project, [task.id]);
-  const proof: ProofTask = { kind: 'proof', claimKey: claim.key, doc: request.doc, team: request.team, need: request.need };
-  await setProperty(task.key, PROOF_PROPERTY, proof);
-  await openPanel(task.key);
   try {
     await jira(route`/rest/api/3/issueLink`, {
       method: 'POST',

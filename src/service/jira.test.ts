@@ -18,13 +18,15 @@ vi.mock('@forge/kvs', () => ({
     delete: async (k: string) => void fake.store.delete(k),
   },
 }));
-vi.mock('@forge/api', () => {
-  const route = (s: TemplateStringsArray, ...v: unknown[]) => s.reduce((a, x, i) => a + x + (v[i] ?? ''), '');
+vi.mock('@forge/api', async (original) => {
+  // Forge's real address builder, because it refuses some values (anything with a slash, for example).
+  const { route } = await original<typeof import('@forge/api')>();
   const reply = (status: number, body?: unknown) => ({
     ok: status < 400, status, text: async () => (body === undefined ? '' : JSON.stringify(body)),
   });
   const find = (id: string) => [...fake.issues.values()].find((i) => i.id === id || i.key === id);
-  const requestJira = async (path: string, { method, body }: any) => {
+  const requestJira = async ({ value }: any, { method, body }: any) => {
+    const path = decodeURIComponent(value);
     const data = body && JSON.parse(body);
     if (path.includes('/search/jql')) {
       const issues = [...fake.issues.values()].filter((i) => i.properties['shortpaid-claim']
@@ -41,7 +43,8 @@ vi.mock('@forge/api', () => {
       const keep = fake.refuse === 'one' ? data.issueUpdates.slice(1) : data.issueUpdates;
       const issues = keep.map((u: any) => {
         const id = String(fake.nextId++);
-        const issue = { id, key: `CLAIM-${id}`, fields: u.fields, properties: {} };
+        const properties = Object.fromEntries((u.properties ?? []).map((p: any) => [p.key, p.value]));
+        const issue = { id, key: `CLAIM-${id}`, fields: u.fields, properties };
         fake.issues.set(id, issue);
         return { id, key: issue.key };
       });
@@ -139,6 +142,8 @@ describe('proof chasing', async () => {
     await press('requestProof', claimKey, request);
     expect(fake.issues.size).toBe(11);
     expect(fake.links).toHaveLength(1);
+    const task = [...fake.issues.values()].find((i) => i.key === taskKey);
+    expect(task.properties[`${EXTENSION}claim-panel`][0].collapsed).toBe(false);
 
     expect((await press('getPanel', taskKey)).proof.done).toBe(false);
     const after = await press('addProof', taskKey, receipt);

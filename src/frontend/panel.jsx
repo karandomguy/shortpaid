@@ -3,6 +3,7 @@ import ForgeReconciler, {
   Button, DynamicTable, Heading, Inline, Link, List, ListItem, LoadingButton, SectionMessage,
   Spinner, Stack, Text,
 } from '@forge/react';
+import { view as page } from '@forge/bridge';
 import { ProofForm } from './proof-form';
 import { Amount, DeadlineLozenge, VerdictLozenge, call } from './shared';
 
@@ -117,6 +118,8 @@ const Panel = () => {
     setError(undefined);
     try {
       setView(await call(name, payload));
+      // Shows new links and statuses in the rest of the ticket. Not worth an error if it fails.
+      if (name !== 'getPanel') page.refresh().catch(() => {});
     } catch (e) {
       setError(e.message);
     } finally {
