@@ -6,6 +6,7 @@ import type {
 } from '../engine/types';
 import { parsePricedLines, parseReceiptLines } from './documents';
 import { UserError } from './errors';
+import { checkLetter, letterView, type SavedLetter } from './letter';
 import { SAMPLE_PROOFS } from './sample-proofs';
 
 /** Saved as a property on the Jira ticket. Keep in step with jira:entityProperty in manifest.yml. */
@@ -19,7 +20,8 @@ export interface ClaimRecord {
   evidence: Omit<Evidence, 'earlierClaims'>;
   /** Tasks already created to ask for missing documents. */
   requests?: { doc: ProofDoc; need: string; key: string }[];
-  /** What changed the answer, newest last. */
+  letter?: SavedLetter;
+  /** What happened to the claim, newest last. */
   history?: { on: string; text: string }[];
 }
 
@@ -75,8 +77,41 @@ export function addProof(ticket: Ticket, all: Ticket[], proof: NewProof, today: 
   }
   const text = `${DOC_NAMES[proof.doc]} ${proof.ref.trim()} added. `
     + (before === after ? `Answer stays: ${after}.` : `Answer changed from "${before}" to "${after}".`);
-  updated.record.history = [...(ticket.record.history ?? []), { on: today, text }].slice(-MAX_HISTORY);
+  updated.record = noted(updated.record, text, today);
   return updated;
+}
+
+const noted = (record: ClaimRecord, text: string, on: string): ClaimRecord =>
+  ({ ...record, history: [...(record.history ?? []), { on, text }].slice(-MAX_HISTORY) });
+
+export interface LetterChoice { basis: string; text: string; reason: string }
+
+/** Approves the letter, sends it back, or reopens an approved one. The old ticket is not changed. */
+export function decideLetter(
+  ticket: Ticket, all: Ticket[], action: 'approve' | 'reject' | 'reopen', choice: LetterChoice, by: string, today: string,
+): Ticket {
+  const { claim } = ticket.record;
+  const decision = decideTicket(ticket, all, today);
+  const current = letterView(claim, decision, ticket.record.letter);
+  if (!current) throw new UserError('There is nothing to dispute on this claim.');
+  if (current.basis !== choice.basis) {
+    throw new UserError('The answer changed while you were reading. Press Recheck and read the new letter.');
+  }
+  if (action === 'reopen') {
+    if (current.status !== 'approved') throw new UserError('This letter is already open. Press Recheck.');
+    return { ...ticket, record: noted({ ...ticket.record, letter: undefined }, 'Letter reopened for changes.', today) };
+  }
+  if (current.status === 'approved') throw new UserError('Someone already approved this letter. Press Recheck.');
+
+  const saved = { basis: current.basis, by, on: today };
+  if (action === 'approve') {
+    const letter: SavedLetter = { ...saved, status: 'approved', text: checkLetter(choice.text, claim, decision) };
+    return { ...ticket, record: noted({ ...ticket.record, letter }, `Letter approved, asking for ${money(decision.fightCents)}.`, today) };
+  }
+  const reason = choice.reason.trim().slice(0, 500);
+  if (!reason) throw new UserError('Say what needs to change.');
+  const letter: SavedLetter = { ...saved, status: 'rejected', text: choice.text.slice(0, 10_000), reason };
+  return { ...ticket, record: noted({ ...ticket.record, letter }, `Letter sent back: ${reason}`, today) };
 }
 
 function summarise(errors: string[]): string {
@@ -118,6 +153,7 @@ export function claimView(ticket: Ticket, all: Ticket[], today: string) {
       ...p,
       requestedIn: ticket.record.requests?.find((r) => r.doc === p.doc && r.need === p.need)?.key,
     })),
+    letter: letterView(claim, d, ticket.record.letter),
     history: ticket.record.history ?? [],
     hasUnresolved: d.unresolvedCents > 0,
     products: claim.lines.map((l) => l.sku),
@@ -128,12 +164,13 @@ export function claimView(ticket: Ticket, all: Ticket[], today: string) {
 /** Everything the dashboard shows, already formatted. */
 export function dashboardView(tickets: Ticket[], today: string) {
   const totals = { heldBack: 0, fight: 0, accept: 0, unresolved: 0 };
-  const claims: ReturnType<typeof claimView>[] = [];
+  const claims: (Omit<ReturnType<typeof claimView>, 'letter'> & { letterStatus?: string })[] = [];
   const broken: string[] = [];
   for (const ticket of tickets) {
     try {
       const d = decideTicket(ticket, tickets, today);
-      claims.push(claimView(ticket, tickets, today));
+      const { letter, ...view } = claimView(ticket, tickets, today);
+      claims.push({ ...view, letterStatus: letter?.status });
       totals.heldBack += ticket.record.claim.deductedCents;
       totals.fight += d.fightCents;
       totals.accept += d.acceptCents;

@@ -1,9 +1,9 @@
 import Resolver from '@forge/resolver';
 import { UserError } from '../service/errors';
 import {
-  createClaims, createProofTask, exists, finishTask, listClaims, readTicket, removeSampleTickets, saveClaim,
+  commentLetter, createClaims, createProofTask, exists, finishTask, listClaims, readTicket, removeSampleTickets, saveClaim,
 } from '../service/jira';
-import { addProof, claimView, dashboardView } from '../service/records';
+import { addProof, claimView, dashboardView, decideLetter } from '../service/records';
 import { sampleClaims } from '../service/sample';
 
 const resolver = new Resolver();
@@ -12,7 +12,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 // Every answer is { data } or { error }, so the screens can always show something useful.
 const define = (name, run) => resolver.define(name, async ({ context, payload }) => {
   try {
-    return { data: await run(context.extension, payload ?? {}) };
+    return { data: await run(context.extension, payload ?? {}, context.accountId) };
   } catch (error) {
     console.error(`${name} failed`, error);
     return { error: error instanceof UserError ? error.message : 'Something went wrong. Please try again.' };
@@ -74,6 +74,23 @@ define('addProof', async ({ issue, project }, { doc, ref, signed, text }) => {
     .map((r) => finishTask(r.key)));
   return view;
 });
+
+for (const action of ['approve', 'reject', 'reopen']) {
+  define(`${action}Letter`, async ({ issue, project }, { basis, text, reason }, accountId) => {
+    const { claim } = await readTicket(issue.key);
+    if (!claim) throw new UserError('This ticket is not a retailer claim.');
+    const all = await listClaims(project);
+    const updated = decideLetter(claim, all, action, {
+      basis: String(basis ?? ''), text: String(text ?? ''), reason: String(reason ?? ''),
+    }, accountId, today());
+    // Comment first: if Jira refuses it, the letter must not look approved.
+    if (action === 'approve') {
+      await commentLetter(updated.key, updated.record.claim.retailer, updated.record.letter.text);
+    }
+    await saveClaim(updated.key, updated.record);
+    return panelView(updated, undefined, all);
+  });
+}
 
 define('getDashboard', ({ project }) => dashboard(project));
 

@@ -4,6 +4,7 @@ import ForgeReconciler, {
   Spinner, Stack, Text,
 } from '@forge/react';
 import { view as page } from '@forge/bridge';
+import { Letter } from './letter';
 import { ProofForm } from './proof-form';
 import { Amount, DeadlineLozenge, VerdictLozenge, call } from './shared';
 
@@ -145,6 +146,9 @@ const Panel = () => {
         <MissingProof key={r.doc + r.need} request={r} claim={claim} busy={busy} run={run} />
       ))}
       {claim.lines.length > 0 && <Lines claim={claim} />}
+      {claim.letter && (
+        <Letter key={`${claim.letter.basis}-${claim.letter.status}`} letter={claim.letter} busy={busy} run={run} />
+      )}
       {claim.history.length > 0 && (
         <Stack space="space.050">
           <Heading as="h4">What changed</Heading>

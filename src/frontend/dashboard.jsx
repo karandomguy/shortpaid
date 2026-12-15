@@ -3,10 +3,11 @@ import ForgeReconciler, {
   Button, DynamicTable, Inline, Link, LoadingButton, Modal, ModalBody, ModalFooter,
   ModalHeader, ModalTitle, ModalTransition, SectionMessage, Spinner, Stack, Text,
 } from '@forge/react';
+import { LetterLozenge } from './letter';
 import { Amount, DeadlineLozenge, VerdictLozenge, call } from './shared';
 
 const SAMPLE_SIZE = 10;
-const HEAD = ['Ticket', 'Retailer', 'Answer', 'Held back', 'Fight', 'Accept', 'Waiting for proof', 'Deadline'];
+const HEAD = ['Ticket', 'Retailer', 'Answer', 'Held back', 'Fight', 'Accept', 'Waiting for proof', 'Letter', 'Deadline'];
 
 const Dashboard = () => {
   const [view, setView] = useState();
@@ -80,6 +81,7 @@ const Dashboard = () => {
             cells: [
               <Link href={`/browse/${c.key}`} openNewTab>{c.key}</Link>,
               c.retailer, <VerdictLozenge claim={c} />, c.heldBack, c.fight, c.accept, c.unresolved,
+              c.letterStatus ? <LetterLozenge status={c.letterStatus} /> : '-',
               <DeadlineLozenge claim={c} />,
             ].map((content, i) => ({ key: `${c.key}-${i}`, content })),
           }))}

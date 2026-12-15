@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // A tiny pretend Jira, so we can check what happens on load, double load, remove and refusal.
 const fake = vi.hoisted(() => ({
-  issues: new Map<string, any>(), store: new Map<string, any>(), nextId: 100, refuse: '' as string, lagging: false, links: [] as any[],
+  issues: new Map<string, any>(), store: new Map<string, any>(), nextId: 100, refuse: '' as string, lagging: false, links: [] as any[], comments: [] as any[],
 }));
 
 // Lets a test press a button the way a screen would.
@@ -35,6 +35,10 @@ vi.mock('@forge/api', async (original) => {
     }
     if (path.includes('/createmeta/')) return reply(200, { issueTypes: [{ id: '9', name: 'Epic', hierarchyLevel: 1 }, { id: '1', name: 'Task' }] });
     if (path.endsWith('/issueLink')) { fake.links.push(data); return reply(201); }
+    if (path.endsWith('/comment')) {
+      if (fake.refuse === 'comment') return reply(403, {});
+      fake.comments.push(data); return reply(201);
+    }
     if (path.endsWith('/transitions')) {
       if (method === 'POST') { find(/issue\/([^/]+)/.exec(path)![1])!.done = true; return reply(204); }
       return reply(200, { transitions: [{ id: '3', to: { statusCategory: { key: 'done' } } }] });
@@ -113,7 +117,7 @@ describe('proof chasing', async () => {
   await import('../resolvers/index.js');
   const press = async (name: string, issueKey?: string, payload = {}) => {
     const { data, error } = await buttons.get(name)!({
-      context: { extension: { project, issue: { key: issueKey } } }, payload,
+      context: { accountId: 'karan', extension: { project, issue: { key: issueKey } } }, payload,
     });
     if (error) throw new Error(error);
     return data;
@@ -123,7 +127,7 @@ describe('proof chasing', async () => {
   const receipt = { doc: 'receipt', ref: 'POD-1004', signed: true, text: 'sku,received\nJACKET-RAIN,400' };
 
   beforeEach(async () => {
-    fake.issues.clear(); fake.store.clear(); fake.links.length = 0; fake.refuse = ''; fake.lagging = true;
+    fake.issues.clear(); fake.store.clear(); fake.links.length = 0; fake.comments.length = 0; fake.refuse = ''; fake.lagging = true;
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await press('loadSample');
   });
@@ -176,6 +180,40 @@ describe('proof chasing', async () => {
     await expect(press('addProof', claimKey, { ...receipt, ref: ' ' })).rejects.toThrow('document number');
     await expect(press('requestProof', claimKey, { doc: 'order', need: 'x' })).rejects.toThrow('no longer needed');
     expect((await press('getPanel', claimKey)).claim.history).toEqual([]);
+  });
+  it('approves a letter once, keeps it as a comment, and drops the approval when the answer changes', async () => {
+    const key = keyOf(1);
+    const { letter } = (await press('getPanel', key)).claim;
+    const done = (await press('approveLetter', key, letter)).claim;
+    expect(done.letter).toMatchObject({ status: 'approved', by: 'karan', outdated: false });
+    expect(JSON.stringify(fake.comments)).toContain('Please repay $480.00.');
+    await expect(press('approveLetter', key, letter)).rejects.toThrow('already approved');
+    expect(fake.comments).toHaveLength(1);
+
+    const after = (await press('addProof', key, { ...receipt, ref: 'POD-1001B', text: 'sku,received\nTEE-CLASSIC,495' })).claim;
+    expect(after.letter).toMatchObject({ status: 'ready', outdated: true });
+    expect(after.letter.text).toContain('Please repay $600.00.');
+    await expect(press('approveLetter', key, letter)).rejects.toThrow('The answer changed');
+  });
+  it('does not approve a letter when Jira refuses the comment', async () => {
+    const key = keyOf(1);
+    const { letter } = (await press('getPanel', key)).claim;
+    fake.refuse = 'comment';
+    await expect(press('approveLetter', key, letter)).rejects.toThrow('permission');
+    expect((await press('getPanel', key)).claim.letter.status).toBe('ready');
+  });
+  it('sends a letter back with a reason, then lets someone fix, approve and reopen it', async () => {
+    const key = keyOf(2);
+    const { letter } = (await press('getPanel', key)).claim;
+    await expect(press('rejectLetter', key, { ...letter, reason: ' ' })).rejects.toThrow('what needs to change');
+    const back = (await press('rejectLetter', key, { ...letter, reason: 'Too blunt' })).claim.letter;
+    expect(back).toMatchObject({ status: 'rejected', reason: 'Too blunt' });
+    const fixed = (await press('approveLetter', key, { ...back, text: `${back.text}\nThank you.` })).claim.letter;
+    expect(fixed).toMatchObject({ status: 'approved' });
+    expect(fixed.reason).toBeUndefined();
+    expect(fixed.text).toContain('Thank you.');
+    expect((await press('reopenLetter', key, fixed)).claim.letter.status).toBe('ready');
+    expect((await press('getDashboard')).claims.find((c: any) => c.key === key).letterStatus).toBe('ready');
   });
   it('removes proof tasks along with the sample', async () => {
     const claimKey = keyOf(9);

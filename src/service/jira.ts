@@ -177,6 +177,29 @@ export async function createProofTask(
   return task.key;
 }
 
+/** Keeps the approved letter in the ticket's comments, under the name of the person who approved it. */
+export async function commentLetter(issueKey: string, retailer: string, letter: string): Promise<void> {
+  const paragraph = (text: string) => ({
+    type: 'paragraph',
+    content: text.split('\n').flatMap((line, i) => [
+      ...(i ? [{ type: 'hardBreak' }] : []), ...(line ? [{ type: 'text', text: line }] : []),
+    ]),
+  });
+  await jira(route`/rest/api/3/issue/${issueKey}/comment`, {
+    method: 'POST',
+    body: {
+      body: {
+        type: 'doc', version: 1,
+        content: [
+          paragraph(`Dispute letter approved. Please send it to ${retailer}. ShortPaid does not send it.`),
+          { type: 'rule' },
+          ...letter.split(/\n{2,}/).map(paragraph),
+        ],
+      },
+    },
+  });
+}
+
 /** Moves a finished task to Done, if its workflow allows that. */
 export async function finishTask(issueKey: string): Promise<void> {
   try {
