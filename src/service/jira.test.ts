@@ -58,11 +58,10 @@ vi.mock('@forge/api', () => {
     if (method === 'PUT') { issue.properties[rest.replace('/properties/', '')] = data; return reply(200); }
     return reply(200, issue);
   };
-  return { default: { asUser: () => ({ requestJira }) }, route };
+  return { default: { asUser: () => ({ requestJira }) }, route, getAppContext: () => ({ environmentAri: { toString: () => 'ari:cloud:ecosystem::environment/app/env' } }) };
 });
 
 const EXTENSION = 'ari:cloud:ecosystem::extension/app/env/static/';
-const LOCAL_ID = `${EXTENSION}claims-dashboard`;
 const project = { id: '10001', key: 'CLAIM' };
 
 describe('jira service', async () => {
@@ -74,31 +73,31 @@ describe('jira service', async () => {
 
   it('loads ten claims and sees them at once, even when search lags', async () => {
     fake.lagging = true;
-    await createClaims(project, sample(), LOCAL_ID);
+    await createClaims(project, sample());
     const tickets = await listClaims(project);
     expect(tickets.map((t) => t.record.sample)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(tickets[0].summary).toBe('Northlane Stores: 20 cases missing on INV-1001');
   });
   it('removes only the sample tickets', async () => {
     fake.issues.set('1', { id: '1', key: 'CLAIM-1', fields: { summary: 'Mine' }, properties: {} });
-    await createClaims(project, sample(), LOCAL_ID);
+    await createClaims(project, sample());
     await removeSampleTickets(project);
     expect([...fake.issues.keys()]).toEqual(['1']);
     expect(await readTicket('CLAIM-1')).toEqual({});
   });
   it('copes when someone already deleted a sample ticket', async () => {
-    await createClaims(project, sample(), LOCAL_ID);
+    await createClaims(project, sample());
     fake.issues.delete('100'); fake.issues.delete([...fake.issues.keys()][0]);
     await expect(removeSampleTickets(project)).resolves.toBeUndefined();
     expect(fake.issues.size).toBe(0);
   });
   it('undoes a partial load', async () => {
     fake.refuse = 'one';
-    await expect(createClaims(project, sample(), LOCAL_ID)).rejects.toThrow('nothing was added');
+    await expect(createClaims(project, sample())).rejects.toThrow('nothing was added');
     expect(fake.issues.size).toBe(0);
   });
   it('keeps track of sample tickets it was not allowed to delete', async () => {
-    await createClaims(project, sample(), LOCAL_ID);
+    await createClaims(project, sample());
     fake.refuse = 'delete';
     await expect(removeSampleTickets(project)).rejects.toThrow('permission');
     fake.refuse = '';
@@ -111,7 +110,7 @@ describe('proof chasing', async () => {
   await import('../resolvers/index.js');
   const press = async (name: string, issueKey?: string, payload = {}) => {
     const { data, error } = await buttons.get(name)!({
-      context: { localId: LOCAL_ID, extension: { project, issue: { key: issueKey } } }, payload,
+      context: { extension: { project, issue: { key: issueKey } } }, payload,
     });
     if (error) throw new Error(error);
     return data;

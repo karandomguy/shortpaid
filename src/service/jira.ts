@@ -1,6 +1,6 @@
 // All Jira and storage calls live here. Every Jira call runs as the person using the app,
 // so they can only see and change what Jira already allows them to.
-import api, { route, type Route } from '@forge/api';
+import api, { getAppContext, route, type Route } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import type { ProofRequest } from '../engine/types';
 import { UserError } from './errors';
@@ -96,11 +96,12 @@ export async function saveClaim(issueKey: string, record: ClaimRecord): Promise<
  * Opens the ShortPaid panel on a ticket, as if someone had picked it from the Apps menu.
  * Jira has no official way to do this, so a failure is logged and ignored.
  */
-async function openPanel(issueKey: string, localId: string): Promise<void> {
-  const base = /^(ari:cloud:ecosystem::extension\/[^/]+\/[^/]+\/static\/)/.exec(localId ?? '')?.[1];
-  if (!base) return;
+async function openPanel(issueKey: string): Promise<void> {
   try {
-    await setProperty(issueKey, base + PANEL_KEY, [
+    // ari:cloud:ecosystem::environment/{app}/{environment} -> ari:cloud:ecosystem::extension/{app}/{environment}/static/{module}
+    const environment = getAppContext().environmentAri.toString();
+    const key = `${environment.replace('::environment/', '::extension/')}/static/${PANEL_KEY}`;
+    await setProperty(issueKey, key, [
       { added: Date.now(), id: Math.random().toString(16).slice(2, 10).padEnd(8, '0'), collapsed: false },
     ]);
   } catch (error) {
@@ -147,20 +148,20 @@ async function rememberSample(project: { id: string }, ids: string[]): Promise<v
   await kvs.set(sampleIdsKey(project.id), [...known, ...ids]);
 }
 
-export async function createClaims(project: { id: string }, claims: SampleClaim[], localId: string): Promise<void> {
+export async function createClaims(project: { id: string }, claims: SampleClaim[]): Promise<void> {
   if (claims.length === 0) return;
   const created = await createTickets(project, claims.map((c) => ({ summary: c.summary, paragraphs: [c.description] })));
   // Remember them first, so they can still be removed if a later call fails.
   await rememberSample(project, created.map((i) => i.id));
   await Promise.all(created.map(async (issue, i) => {
     await saveClaim(issue.key, claims[i].record);
-    await openPanel(issue.key, localId);
+    await openPanel(issue.key);
   }));
 }
 
 /** Creates a task that asks a team for a document, and links it to the claim. */
 export async function createProofTask(
-  project: { id: string }, claim: Ticket, request: ProofRequest, localId: string,
+  project: { id: string }, claim: Ticket, request: ProofRequest,
 ): Promise<string> {
   const { retailer, id: claimNo } = claim.record.claim;
   const [task] = await createTickets(project, [{
@@ -175,7 +176,7 @@ export async function createProofTask(
   if (claim.record.sample) await rememberSample(project, [task.id]);
   const proof: ProofTask = { kind: 'proof', claimKey: claim.key, doc: request.doc, team: request.team, need: request.need };
   await setProperty(task.key, PROOF_PROPERTY, proof);
-  await openPanel(task.key, localId);
+  await openPanel(task.key);
   try {
     await jira(route`/rest/api/3/issueLink`, {
       method: 'POST',

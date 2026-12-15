@@ -12,7 +12,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 // Every answer is { data } or { error }, so the screens can always show something useful.
 const define = (name, run) => resolver.define(name, async ({ context, payload }) => {
   try {
-    return { data: await run({ ...context.extension, localId: context.localId }, payload ?? {}) };
+    return { data: await run(context.extension, payload ?? {}) };
   } catch (error) {
     console.error(`${name} failed`, error);
     return { error: error instanceof UserError ? error.message : 'Something went wrong. Please try again.' };
@@ -41,7 +41,7 @@ define('getPanel', async ({ issue, project }) => {
   return claim ? panelView(claim, proof, await listClaims(project)) : null;
 });
 
-define('requestProof', async ({ issue, project, localId }, { doc, need }) => {
+define('requestProof', async ({ issue, project }, { doc, need }) => {
   const { claim } = await readTicket(issue.key);
   if (!claim) throw new UserError('This ticket is not a retailer claim.');
   const all = await listClaims(project);
@@ -50,7 +50,7 @@ define('requestProof', async ({ issue, project, localId }, { doc, need }) => {
   if (!request) throw new UserError('This proof is no longer needed. Press Recheck.');
 
   if (!request.requestedIn || !(await exists(request.requestedIn))) {
-    const key = await createProofTask(project, claim, request, localId);
+    const key = await createProofTask(project, claim, request);
     const others = (claim.record.requests ?? []).filter((r) => r.doc !== doc || r.need !== need);
     claim.record = { ...claim.record, requests: [...others, { doc, need, key }] };
     await saveClaim(claim.key, claim.record);
@@ -77,10 +77,10 @@ define('addProof', async ({ issue, project }, { doc, ref, signed, text }) => {
 
 define('getDashboard', ({ project }) => dashboard(project));
 
-define('loadSample', async ({ project, localId }) => {
+define('loadSample', async ({ project }) => {
   // Only add what is missing, so pressing the button twice never makes duplicates.
   const have = new Set((await listClaims(project)).map((t) => t.record.sample));
-  await createClaims(project, sampleClaims(today()).filter((c) => !have.has(c.record.sample)), localId);
+  await createClaims(project, sampleClaims(today()).filter((c) => !have.has(c.record.sample)));
   return dashboard(project);
 });
 
