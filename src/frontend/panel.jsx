@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Button, ButtonGroup, DynamicTable, Heading, Inline, Link, List, ListItem, LoadingButton, SectionMessage,
+  Button, DynamicTable, Heading, Inline, Link, List, ListItem, LoadingButton, SectionMessage,
   Spinner, Stack, Text,
 } from '@forge/react';
 import { ProofForm } from './proof-form';
@@ -66,7 +66,7 @@ const MissingProof = ({ request, claim, busy, run }) => {
             onCancel={() => setAdding(false)}
           />
         ) : (
-          <ButtonGroup>
+          <Inline space="space.100">
             {!request.requestedIn && (
               <LoadingButton
                 appearance="primary"
@@ -80,7 +80,7 @@ const MissingProof = ({ request, claim, busy, run }) => {
             {request.doc !== 'other' && (
               <Button isDisabled={Boolean(busy)} onClick={() => setAdding(true)}>Add it myself</Button>
             )}
-          </ButtonGroup>
+          </Inline>
         )}
       </Stack>
     </SectionMessage>

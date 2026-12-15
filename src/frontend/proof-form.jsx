@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Button, ButtonGroup, Checkbox, HelperMessage, Label, LoadingButton, Stack, TextArea, Textfield,
+  Button, Checkbox, HelperMessage, Inline, Label, LoadingButton, Stack, TextArea, Textfield,
 } from '@forge/react';
 
 const NAMES = { receipt: 'Delivery receipt', order: 'Order', invoice: 'Invoice' };
@@ -34,7 +34,7 @@ export const ProofForm = ({ doc, claim, busy, onSubmit, onCancel }) => {
           onChange={(e) => set({ signed: e.target.checked })}
         />
       )}
-      <ButtonGroup>
+      <Inline space="space.100">
         <LoadingButton
           appearance="primary"
           isLoading={busy}
@@ -49,7 +49,7 @@ export const ProofForm = ({ doc, claim, busy, onSubmit, onCancel }) => {
           </Button>
         )}
         {onCancel && <Button appearance="subtle" isDisabled={busy} onClick={onCancel}>Cancel</Button>}
-      </ButtonGroup>
+      </Inline>
     </Stack>
   );
 };

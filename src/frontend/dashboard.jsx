@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Button, ButtonGroup, DynamicTable, Inline, Link, LoadingButton, Modal, ModalBody, ModalFooter,
+  Button, DynamicTable, Inline, Link, LoadingButton, Modal, ModalBody, ModalFooter,
   ModalHeader, ModalTitle, ModalTransition, SectionMessage, Spinner, Stack, Text,
 } from '@forge/react';
 import { Amount, DeadlineLozenge, VerdictLozenge, call } from './shared';
 
 const SAMPLE_SIZE = 10;
-const HEAD = ['Ticket', 'Retailer', 'Answer', 'Held back', 'Fight', 'Accept', 'Unresolved', 'Deadline'];
+const HEAD = ['Ticket', 'Retailer', 'Answer', 'Held back', 'Fight', 'Accept', 'Waiting for proof', 'Deadline'];
 
 const Dashboard = () => {
   const [view, setView] = useState();
@@ -39,7 +39,7 @@ const Dashboard = () => {
         </SectionMessage>
       )}
 
-      <ButtonGroup>
+      <Inline space="space.100">
         <LoadingButton
           appearance={view?.claims.length ? 'default' : 'primary'}
           isLoading={busy === 'loadSample'}
@@ -60,7 +60,7 @@ const Dashboard = () => {
         <LoadingButton isLoading={busy === 'getDashboard'} isDisabled={Boolean(busy)} onClick={() => run('getDashboard')}>
           Refresh
         </LoadingButton>
-      </ButtonGroup>
+      </Inline>
 
       {view && view.claims.length > 0 && (
         <Inline space="space.400">
