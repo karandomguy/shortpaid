@@ -7,6 +7,8 @@ import type {
 import { parsePricedLines, parseReceiptLines } from './documents';
 import { UserError } from './errors';
 import { checkLetter, letterView, type LetterView, type SavedLetter } from './letter';
+import { findPatterns } from './patterns';
+import { paidCents, resultView, type ResultChoice, type SavedResult } from './result';
 import { SAMPLE_PROOFS } from './sample-proofs';
 
 /** Saved as a property on the Jira ticket. Keep in step with jira:entityProperty in manifest.yml. */
@@ -21,6 +23,8 @@ export interface ClaimRecord {
   /** Tasks already created to ask for missing documents. */
   requests?: { doc: ProofDoc; need: string; key: string }[];
   letter?: SavedLetter;
+  /** What the retailer did after the letter. Once set, the claim is closed. */
+  result?: SavedResult;
   /** What happened to the claim, newest last. */
   history?: { on: string; text: string }[];
 }
@@ -40,7 +44,8 @@ export function decideTicket(ticket: Ticket, all: Ticket[], today: string): Deci
       && other.record.claim.invoiceNo === claim.invoiceNo
       && (other.record.takenOn < takenOn
         || (other.record.takenOn === takenOn && Number(other.id) < Number(ticket.id))))
-    .map((other) => other.record.claim);
+    // Money that was paid back in full no longer counts as already taken.
+    .map(({ record }) => ({ ...record.claim, reversed: record.result?.paidCents === record.claim.deductedCents }));
   return decide(claim, { ...evidence, earlierClaims }, today);
 }
 
@@ -67,6 +72,7 @@ export function withProof(record: ClaimRecord, proof: NewProof): ClaimRecord {
 
 /** Adds a proof, works out the new answer and notes what changed. */
 export function addProof(ticket: Ticket, all: Ticket[], proof: NewProof, today: string): Ticket {
+  checkOpen(ticket);
   const before = titleOf(ticket, decideTicket(ticket, all, today));
   const updated: Ticket = { ...ticket, record: withProof(ticket.record, proof) };
   let after: string;
@@ -84,12 +90,20 @@ export function addProof(ticket: Ticket, all: Ticket[], proof: NewProof, today: 
 const noted = (record: ClaimRecord, text: string, on: string): ClaimRecord =>
   ({ ...record, history: [...(record.history ?? []), { on, text }].slice(-MAX_HISTORY) });
 
+/** A closed claim stays as it was when the retailer answered. */
+function checkOpen(ticket: Ticket): void {
+  if (ticket.record.result) {
+    throw new UserError(`This claim is closed. To change it, open ${ticket.key} and press "Change result" first.`);
+  }
+}
+
 export interface LetterChoice { basis: string; text: string; reason: string }
 
 /** Approves the letter, sends it back, or reopens an approved one. The old ticket is not changed. */
 export function decideLetter(
   ticket: Ticket, all: Ticket[], action: 'approve' | 'reject' | 'reopen', choice: LetterChoice, by: string, today: string,
 ): Ticket {
+  checkOpen(ticket);
   const { claim } = ticket.record;
   const decision = decideTicket(ticket, all, today);
   const current = letterView(claim, decision, ticket.record.letter);
@@ -116,6 +130,29 @@ export function decideLetter(
   return { ...ticket, record: noted({ ...ticket.record, letter }, `Letter sent back: ${reason}`, today) };
 }
 
+/** Records what the retailer paid back, and closes the claim. Needs an approved letter. */
+export function recordResult(ticket: Ticket, all: Ticket[], choice: ResultChoice, by: string, today: string): Ticket {
+  if (ticket.record.result) throw new UserError('Someone already recorded a result. Press Recheck.');
+  const decision = decideTicket(ticket, all, today);
+  if (letterView(ticket.record.claim, decision, ticket.record.letter)?.status !== 'approved') {
+    throw new UserError('Approve the letter first. If the answer changed, the new letter needs approval too.');
+  }
+  const askedCents = decision.fightCents;
+  const result: SavedResult = { paidCents: paidCents(choice, askedCents), askedCents, on: today, by };
+  const { retailer } = ticket.record.claim;
+  const text = result.paidCents === 0
+    ? `${retailer} refused to pay back ${money(askedCents)}.`
+    : `${retailer} paid back ${money(result.paidCents)} of ${money(askedCents)}.`;
+  return { ...ticket, record: noted({ ...ticket.record, result }, text, today) };
+}
+
+/** Takes the result away again, so it can be corrected. */
+export function clearResult(ticket: Ticket, today: string): Ticket {
+  if (!ticket.record.result) throw new UserError('There is no result to change. Press Recheck.');
+  const { result: _removed, ...record } = ticket.record;
+  return { ...ticket, record: noted(record, 'Result removed, so it can be corrected.', today) };
+}
+
 export function summarise(errors: string[]): string {
   const shown = errors.slice(0, 3).join('. ');
   return errors.length > 3 ? `${shown}. And ${errors.length - 3} more problems.` : `${shown}.`;
@@ -133,6 +170,7 @@ function titleOf(ticket: Ticket, d: Decision): string {
 
 /** Saves new wording for a person to review. Used by the Rovo agent, which can never approve. */
 export function draftWording(ticket: Ticket, all: Ticket[], text: string, today: string): Ticket {
+  checkOpen(ticket);
   const { claim } = ticket.record;
   const decision = decideTicket(ticket, all, today);
   const current = letterView(claim, decision, ticket.record.letter);
@@ -149,7 +187,8 @@ const LABELS = { fight: 'Fight', accept: 'Accept', split: 'Split', needs_proof: 
 /** Everything the claim panel shows, already formatted. */
 export function claimView(ticket: Ticket, all: Ticket[], today: string) {
   const d = decideTicket(ticket, all, today);
-  const { claim } = ticket.record;
+  const { claim, result } = ticket.record;
+  const letter = letterView(claim, d, ticket.record.letter);
   return {
     key: ticket.key,
     claimNo: claim.id,
@@ -162,13 +201,16 @@ export function claimView(ticket: Ticket, all: Ticket[], today: string) {
     fight: money(d.fightCents),
     accept: money(d.acceptCents),
     unresolved: money(d.unresolvedCents),
-    deadline: { ...d.deadline, text: deadlineText(d.deadline) },
+    deadline: result ? { status: 'closed' as const, text: 'Closed' } : { ...d.deadline, text: deadlineText(d.deadline) },
     lines: d.lines,
-    proofRequests: d.proofRequests.map((p) => ({
+    // Nobody needs to look for proof once the retailer has answered.
+    proofRequests: (result ? [] : d.proofRequests).map((p) => ({
       ...p,
       requestedIn: ticket.record.requests?.find((r) => r.doc === p.doc && r.need === p.need)?.key,
     })),
-    letter: letterView(claim, d, ticket.record.letter),
+    letter,
+    result: resultView(d.fightCents, letter, result, today),
+    wonBack: result && money(result.paidCents),
     history: ticket.record.history ?? [],
     hasUnresolved: d.unresolvedCents > 0,
     products: claim.lines.map((l) => l.sku),
@@ -178,7 +220,8 @@ export function claimView(ticket: Ticket, all: Ticket[], today: string) {
 
 /** Everything the dashboard shows, already formatted. */
 export function dashboardView(tickets: Ticket[], today: string) {
-  const totals = { heldBack: 0, fight: 0, accept: 0, unresolved: 0 };
+  const totals = { heldBack: 0, fight: 0, accept: 0, unresolved: 0, wonBack: 0 };
+  const decided: { ticket: Ticket; decision: Decision }[] = [];
   const claims: (Omit<ReturnType<typeof claimView>, 'letter'> & { letterStatus?: LetterView['status'] })[] = [];
   const size = new Map<string, number>();
   const broken: string[] = [];
@@ -187,17 +230,20 @@ export function dashboardView(tickets: Ticket[], today: string) {
       const d = decideTicket(ticket, tickets, today);
       const { letter, ...view } = claimView(ticket, tickets, today);
       claims.push({ ...view, letterStatus: letter?.status });
+      decided.push({ ticket, decision: d });
       size.set(ticket.key, ticket.record.claim.deductedCents);
       totals.heldBack += ticket.record.claim.deductedCents;
       totals.fight += d.fightCents;
       totals.accept += d.acceptCents;
       totals.unresolved += d.unresolvedCents;
+      totals.wonBack += ticket.record.result?.paidCents ?? 0;
     } catch {
       broken.push(ticket.key); // One bad ticket must not hide the rest.
     }
   }
-  // The most urgent claims come first, then the biggest. Claims with no deadline go last.
-  const daysLeft = (c: (typeof claims)[number]) => c.deadline.daysLeft ?? Number.MAX_SAFE_INTEGER;
+  // The most urgent claims come first, then the biggest. Claims with no deadline go after those, and closed claims go last.
+  const daysLeft = ({ deadline }: (typeof claims)[number]) =>
+    (deadline.status === 'closed' ? Number.MAX_SAFE_INTEGER : deadline.daysLeft ?? Number.MAX_SAFE_INTEGER - 1);
   claims.sort((a, b) => daysLeft(a) - daysLeft(b) || size.get(b.key)! - size.get(a.key)!);
   return {
     claims,
@@ -206,7 +252,9 @@ export function dashboardView(tickets: Ticket[], today: string) {
     totals: {
       heldBack: money(totals.heldBack), fight: money(totals.fight),
       accept: money(totals.accept), unresolved: money(totals.unresolved),
+      wonBack: money(totals.wonBack),
     },
+    patterns: findPatterns(decided),
   };
 }
 

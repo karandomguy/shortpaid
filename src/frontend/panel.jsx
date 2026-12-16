@@ -6,6 +6,7 @@ import ForgeReconciler, {
 import { view as page } from '@forge/bridge';
 import { Letter } from './letter';
 import { ProofForm } from './proof-form';
+import { Result } from './result';
 import { Amount, DeadlineLozenge, VerdictLozenge, call } from './shared';
 
 /** Stops product codes such as TEE-CLASSIC from breaking across two lines. */
@@ -26,6 +27,7 @@ const Answer = ({ claim }) => (
       <Amount label="Fight" value={claim.fight} />
       <Amount label="Accept" value={claim.accept} />
       {claim.hasUnresolved && <Amount label="Waiting for proof" value={claim.unresolved} />}
+      {claim.wonBack && <Amount label="Won back" value={claim.wonBack} />}
     </Inline>
   </Stack>
 );
@@ -122,7 +124,7 @@ const Panel = () => {
       // Shows new links and statuses in the rest of the ticket. Not worth an error if it fails.
       if (name !== 'getPanel') page.refresh().catch(() => {});
     } catch (e) {
-      setError({ message: e.message, inLetter: name.endsWith('Letter') });
+      setError({ message: e.message, at: name.endsWith('Letter') ? 'letter' : name.endsWith('Result') ? 'result' : 'top' });
     } finally {
       setBusy(undefined);
     }
@@ -141,13 +143,30 @@ const Panel = () => {
   return (
     <Stack space="space.200">
       <Answer claim={claim} />
-      {!error?.inLetter && problem}
+      {error?.at === 'top' && problem}
       {claim.proofRequests.map((r) => (
         <MissingProof key={r.doc + r.need} request={r} claim={claim} busy={busy} run={run} />
       ))}
       {claim.lines.length > 0 && <Lines claim={claim} />}
       {claim.letter && (
-        <Letter key={`${claim.letter.basis}-${claim.letter.status}`} letter={claim.letter} busy={busy} run={run} problem={error?.inLetter && problem} />
+        <Letter
+          key={`${claim.letter.basis}-${claim.letter.status}`}
+          letter={claim.letter}
+          isClosed={Boolean(claim.wonBack)}
+          busy={busy}
+          run={run}
+          problem={error?.at === 'letter' && problem}
+        />
+      )}
+      {claim.result && (
+        <Result
+          key={claim.result.status}
+          result={claim.result}
+          retailer={claim.retailer}
+          busy={busy}
+          run={run}
+          problem={error?.at === 'result' && problem}
+        />
       )}
       {claim.history.length > 0 && (
         <Stack space="space.050">

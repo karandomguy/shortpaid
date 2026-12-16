@@ -1,5 +1,5 @@
 // What the Rovo agent and other AI apps can do. They read answers and prepare work.
-// They never decide an amount, approve a letter or contact a retailer.
+// They never decide an amount, approve a letter, record a result or contact a retailer.
 import { money } from '../engine/decide';
 import { askForProof, findClaim } from '../service/claims';
 import { UserError } from '../service/errors';
@@ -71,6 +71,7 @@ function describe(claim: Ticket, all: Ticket[]) {
     letter: v.letter
       ? { status: LETTER[v.letter.status], text: v.letter.text, ...(v.letter.reason ? { sentBackBecause: v.letter.reason } : {}) }
       : 'No letter, because there is nothing to fight yet',
+    retailerReply: v.result?.text ?? 'None, because no letter is approved yet',
     history: v.history,
   };
 }
@@ -78,16 +79,20 @@ const LETTER = { ready: 'Waiting for a person to review', approved: 'Approved', 
 
 export const listClaimsAction = action('list-claims', async ({ projectKey }) => {
   const project = projectKey ? await findProject(key(projectKey, /^[A-Z][A-Z0-9_]*$/, 'space key, for example CLAIM')) : undefined;
-  const { claims, totals, broken } = dashboardView(await listClaims(project), today());
+  const { claims, totals, broken, patterns } = dashboardView(await listClaims(project), today());
   return {
-    totals: { heldBack: totals.heldBack, fight: totals.fight, accept: totals.accept, waitingForProof: totals.unresolved },
+    totals: { heldBack: totals.heldBack, fight: totals.fight, accept: totals.accept, waitingForProof: totals.unresolved, wonBack: totals.wonBack },
     count: claims.length,
     claims: claims.slice(0, MAX_LISTED).map((c) => ({
       ticket: c.key, retailer: c.retailer, invoice: c.invoiceNo, answer: c.headline, heldBack: c.heldBack, fight: c.fight,
       accept: c.accept, waitingForProof: c.unresolved, deadline: c.deadline.text,
       letter: c.letterStatus ? LETTER[c.letterStatus] : 'None',
+      retailerReply: c.result?.text ?? 'None',
       missingProof: c.proofRequests.map((p) => `${p.need} (${p.team}${p.requestedIn ? `, asked in ${p.requestedIn}` : ', not asked yet'})`),
     })),
+    // Money the retailer was right about, by product and cause, then how each retailer behaves.
+    mistakesToFix: patterns.losses.slice(0, 10),
+    retailers: patterns.retailers.slice(0, 10),
     ...(claims.length > MAX_LISTED ? { note: `Only the ${MAX_LISTED} most urgent claims are listed. The totals include all of them.` } : {}),
     ...(broken.length ? { leftOut: `These claims do not add up and are left out: ${broken.join(', ')}` } : {}),
   };
@@ -100,6 +105,7 @@ export const getClaimAction = action('get-claim', async (payload) => {
 
 export const requestProofAction = action('request-proof', async (payload) => {
   const { claim, all, project } = await load(payload);
+  if (claim.record.result) return { result: 'Nothing to ask for. This claim is closed, because the retailer already answered.' };
   const needed = claimView(claim, all, today()).proofRequests;
   if (needed.length === 0) return { result: 'Nothing to ask for. This claim has all the proof it needs.', answer: describe(claim, all).answer };
   let asked = claim;

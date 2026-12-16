@@ -10,7 +10,7 @@ export const call = async (name, payload) => {
 };
 
 const VERDICT_LOOK = { fight: 'success', accept: 'default', split: 'inprogress', needs_proof: 'moved' };
-const DEADLINE_LOOK = { passed: 'removed', urgent: 'moved', open: 'default', unknown: 'default' };
+const DEADLINE_LOOK = { passed: 'removed', urgent: 'moved', open: 'default', unknown: 'default', closed: 'default' };
 
 export const VerdictLozenge = ({ claim }) => (
   <Lozenge appearance={VERDICT_LOOK[claim.verdict]} isBold>{claim.verdictLabel}</Lozenge>

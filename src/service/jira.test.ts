@@ -249,6 +249,39 @@ describe('proof chasing', async () => {
     expect(open.text).toContain('Thank you.');
     expect((await press('getDashboard')).claims.find((c: any) => c.key === key).letterStatus).toBe('ready');
   });
+  it('records what the retailer paid, only after approval, and closes the claim', async () => {
+    const key = keyOf(1);
+    await expect(press('saveResult', key, { outcome: 'full' })).rejects.toThrow('Approve the letter first');
+    const { letter } = (await press('getPanel', key)).claim;
+    const waiting = (await press('approveLetter', key, letter)).claim;
+    expect(waiting.result).toMatchObject({ status: 'waiting', text: 'Waiting for reply', asked: '$480.00' });
+
+    await expect(press('saveResult', key, { outcome: 'part', amount: '480.01' })).rejects.toThrow('cannot be more');
+    for (const amount of ['', '0', 'abc', '-5']) await expect(press('saveResult', key, { outcome: 'part', amount })).rejects.toThrow('Enter the amount');
+    await expect(press('saveResult', key, { outcome: 'maybe' })).rejects.toThrow('Choose what');
+
+    const done = (await press('saveResult', key, { outcome: 'part', amount: '$200' })).claim;
+    expect(done).toMatchObject({ wonBack: '$200.00', deadline: { text: 'Closed' }, result: { text: 'Won back $200.00 of $480.00', by: 'karan' } });
+    expect(done.history.at(-1).text).toBe('Northlane Stores paid back $200.00 of $480.00.');
+    expect((await press('getDashboard')).totals.wonBack).toBe('$700.00');
+
+    await expect(press('saveResult', key, { outcome: 'none' })).rejects.toThrow('already recorded');
+    await expect(press('reopenLetter', key, letter)).rejects.toThrow('This claim is closed');
+    await expect(press('addProof', key, receipt)).rejects.toThrow('This claim is closed');
+
+    expect((await press('clearResult', key)).claim.result.status).toBe('waiting');
+    expect((await press('saveResult', key, { outcome: 'none' })).claim).toMatchObject({ wonBack: '$0.00', result: { status: 'refused' } });
+    expect((await press('getDashboard')).totals.wonBack).toBe('$500.00');
+  });
+  it('stops asking for proof once the claim is closed', async () => {
+    const key = keyOf(10); // $800 to fight, and $200 the retailer has not explained.
+    const open = (await press('getPanel', key)).claim;
+    const task = (await press('requestProof', key, open.proofRequests[0])).claim.proofRequests[0].requestedIn;
+    await press('approveLetter', key, open.letter);
+    const closed = (await press('saveResult', key, { outcome: 'full' })).claim;
+    expect(closed).toMatchObject({ wonBack: '$800.00', proofRequests: [] });
+    expect([...fake.issues.values()].find((i) => i.key === task).done).toBe(true);
+  });
   it('removes proof tasks along with the sample', async () => {
     const claimKey = keyOf(9);
     const [request] = (await press('getPanel', claimKey)).claim.proofRequests;
@@ -273,7 +306,8 @@ describe('Rovo agent actions', async () => {
   it('lists claims with the same totals as the dashboard, with or without a space', async () => {
     for (const payload of [{ projectKey: 'claim' }, {}]) {
       const list: any = await listClaimsAction(payload);
-      expect(list.totals).toEqual({ heldBack: '$8,450.00', fight: '$4,430.00', accept: '$1,570.00', waitingForProof: '$2,450.00' });
+      expect(list.totals).toEqual({ heldBack: '$8,450.00', fight: '$4,430.00', accept: '$1,570.00', waitingForProof: '$2,450.00', wonBack: '$500.00' });
+      expect(list.mistakesToFix[0]).toMatchObject({ product: 'DENIM-SLIM', lost: '$550.00' });
       expect(list.claims[0]).toMatchObject({ answer: 'Proof missing for $1,200.00', deadline: '3 days left' });
     }
   });
@@ -308,6 +342,13 @@ describe('Rovo agent actions', async () => {
     expect(await draftLetterAction({ claimKey, letter: polite.replaceAll('$480.00', '$800.01') }))
       .toEqual({ error: 'The letter says $800.01, but that amount is not in this claim.' });
     expect(fake.comments).toHaveLength(0);
+  });
+  it('reads a result but leaves a closed claim alone', async () => {
+    const claimKey = keyOf(5);
+    const seen: any = await getClaimAction({ claimKey });
+    expect(seen).toMatchObject({ retailerReply: 'Won back $500.00', letter: { status: 'Approved' } });
+    expect(await draftLetterAction({ claimKey, letter: seen.letter.text })).toMatchObject({ error: expect.stringContaining('This claim is closed') });
+    expect(await requestProofAction({ claimKey })).toMatchObject({ result: expect.stringContaining('closed') });
   });
   it('gives a clear error for bad or unknown keys', async () => {
     expect(await getClaimAction({ claimKey: '../1' })).toEqual({ error: 'Give a valid ticket key, for example CLAIM-12.' });

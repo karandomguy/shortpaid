@@ -15,6 +15,8 @@ ShortPaid compares each claim with the invoice, the order and the signed deliver
 - **Answers each claim line by line**, with the reason and the documents it rests on.
 - **Chases missing proof.** It creates a linked task for the team that has the document. The answer updates when the document arrives.
 - **Drafts the dispute letter.** A person edits it, approves it or sends it back. An amount that is not in the claim is refused.
+- **Tracks the result.** Once the retailer replies, a person records what was paid back. The dashboard shows the total won back and how long each letter has waited.
+- **Shows why you lose money.** It groups the claims the retailer was right about by product and cause, with what to fix. It also shows how often each retailer is wrong.
 - **Ranks every claim** by days left, then by money.
 - **Works in chat.** A Rovo agent lists and explains claims, asks for proof and drafts letters. Other AI apps can use the same four actions through Atlassian MCP, once a site admin allows it.
 
@@ -24,7 +26,7 @@ ShortPaid compares each claim with the invoice, the order and the signed deliver
 
 - **AI never decides the money.** Plain code does all the maths. AI only explains and drafts.
 - **Every cent is accounted for** as fight, accept or waiting for proof.
-- **A person approves every letter.** The agent cannot, and nothing is sent to the retailer.
+- **A person approves every letter and records every result.** The agent cannot do either, and nothing is sent to the retailer.
 - **An approval lapses if the answer changes**, for example when new proof arrives.
 - **It acts as the person using it**, so it can only see and change what Jira already allows them to.
 
@@ -43,7 +45,7 @@ flowchart LR
 | Folder | What is in it |
 | --- | --- |
 | `src/engine` | The rules: fight, accept or ask for proof. Pure TypeScript with no Forge, network or AI |
-| `src/service` | Claims, letters, document reading and every call to Jira |
+| `src/service` | Claims, letters, results, loss patterns, document reading and every call to Jira |
 | `src/agent` | The four actions for the Rovo agent and MCP |
 | `src/resolvers` | Connects the screens to the service |
 | `src/frontend` | The claim panel, dashboard and forms, in Forge UI Kit |

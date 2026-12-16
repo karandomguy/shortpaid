@@ -5,7 +5,9 @@ import {
   commentLetter, createClaim, createClaims, finishTask, listClaims, listSpaces, readTicket, removeSampleTickets, saveClaim,
 } from '../service/jira';
 import { newClaim } from '../service/new-claim';
-import { addProof, claimView, dashboardView, decideLetter } from '../service/records';
+import {
+  addProof, claimView, clearResult, dashboardView, decideLetter, recordResult,
+} from '../service/records';
 import { sampleClaims } from '../service/sample';
 
 const resolver = new Resolver();
@@ -102,6 +104,26 @@ for (const action of ['approve', 'reject', 'reopen']) {
     return panelView(updated, undefined, all);
   });
 }
+
+define('saveResult', async ({ issue, project }, { outcome, amount }, accountId) => {
+  const { claim } = await readTicket(issue.key);
+  if (!claim) throw new UserError('This ticket is not a retailer claim.');
+  if (!['full', 'part', 'none'].includes(outcome)) throw new UserError('Choose what the retailer did.');
+  const all = await listClaims(project);
+  const updated = recordResult(claim, all, { outcome, amount: String(amount ?? '').slice(0, 30) }, accountId, today());
+  await saveClaim(updated.key, updated.record);
+  // The claim is closed, so nobody needs to look for its proof any more.
+  await Promise.all((updated.record.requests ?? []).map((r) => finishTask(r.key)));
+  return panelView(updated, undefined, all);
+});
+
+define('clearResult', async ({ issue, project }) => {
+  const { claim } = await readTicket(issue.key);
+  if (!claim) throw new UserError('This ticket is not a retailer claim.');
+  const updated = clearResult(claim, today());
+  await saveClaim(updated.key, updated.record);
+  return panelView(updated, undefined, await listClaims(project));
+});
 
 defineForSpace('getDashboard');
 

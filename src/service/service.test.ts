@@ -22,7 +22,7 @@ describe('sample data', () => {
   });
   it('adds up on the dashboard', () => {
     const view = dashboardView(tickets, TODAY);
-    expect(view.totals).toEqual({ heldBack: '$8,450.00', fight: '$4,430.00', accept: '$1,570.00', unresolved: '$2,450.00' });
+    expect(view.totals).toEqual({ heldBack: '$8,450.00', fight: '$4,430.00', accept: '$1,570.00', unresolved: '$2,450.00', wonBack: '$500.00' });
     expect(view).toMatchObject({ sampleCount: 10, broken: [] });
   });
   it('puts the answer in cases for shortages and money for prices', () => {
@@ -31,9 +31,45 @@ describe('sample data', () => {
       'Fight 12 cases, accept 8', 'Fight all 30 cases', 'Accept all 10 cases', 'Proof missing for $1,200.00', 'Fight $300.00, accept $300.00',
     ]);
   });
-  it('lists the most urgent claims first', () => {
-    const left = dashboardView(tickets, TODAY).claims.map((c) => c.deadline.daysLeft!);
+  it('lists the most urgent claims first and closed claims last', () => {
+    const { claims } = dashboardView(tickets, TODAY);
+    const left = claims.slice(0, -1).map((c) => ('daysLeft' in c.deadline ? c.deadline.daysLeft! : NaN));
     expect(left).toEqual([...left].sort((a, b) => a - b));
+    expect(claims.at(-1)).toMatchObject({ claimNo: 'NL-4103', deadline: { text: 'Closed' }, result: { text: 'Won back $500.00' } });
+  });
+  it('shows how long an approved letter has waited', () => {
+    expect(claimView(tickets[7], tickets, TODAY).result).toMatchObject({ status: 'waiting', text: 'Waiting 4 days for reply', slow: false });
+    expect(claimView(tickets[7], tickets, '2026-12-25').result).toMatchObject({ text: 'Waiting 14 days for reply', slow: true });
+    expect(claimView(tickets[0], tickets, TODAY).result).toBeUndefined();
+  });
+  it('shows which mistakes cost the most, and adds up to the accepted total', () => {
+    const { losses } = dashboardView(tickets, TODAY).patterns;
+    expect(losses.map((l) => [l.product, l.cause, l.lost, l.cases])).toEqual([
+      ['DENIM-SLIM', 'Short delivery', '$550.00', 10], ['POLO-KNIT', 'Wrong price on the invoice', '$400.00', 200],
+      ['TEE-CLASSIC', 'Short delivery', '$320.00', 8], ['SHORTS-LINEN', 'Wrong price on the invoice', '$300.00', 150],
+    ]);
+  });
+  it('shows how often each retailer is wrong, leaving out money still waiting for proof', () => {
+    expect(dashboardView(tickets, TODAY).patterns.retailers).toEqual([
+      { retailer: 'Northlane Stores', claims: 4, heldBack: '$4,150.00', wrong: '$2,780.00', valid: '$320.00', wonBack: '$500.00', wrongShare: '90%' },
+      { retailer: 'Quillmart', claims: 6, heldBack: '$4,300.00', wrong: '$1,650.00', valid: '$1,250.00', wonBack: '$0.00', wrongShare: '57%' },
+    ]);
+    const waiting = dashboardView([tickets[3]], TODAY).patterns;
+    expect(waiting).toMatchObject({ losses: [], retailers: [{ wrongShare: '-' }] });
+  });
+  it('groups the same mistake across claims', () => {
+    const again = structuredClone(tickets[0]);
+    again.id = '300'; again.key = 'CLAIM-77'; again.record.claim.id = 'NL-5000'; again.record.claim.invoiceNo = 'INV-2000';
+    const [top] = dashboardView([tickets[0], again], TODAY).patterns.losses;
+    expect(top).toMatchObject({ product: 'TEE-CLASSIC', lost: '$640.00', cases: 16, tickets: ['CLAIM-2', 'CLAIM-77'] });
+  });
+  it('stops counting money as already taken once all of it was paid back', () => {
+    const first = structuredClone(tickets[3]); // No receipt, so a repeat can only be judged by the first claim.
+    const repeat = structuredClone(first);
+    repeat.id = '300'; repeat.key = 'CLAIM-77'; repeat.record.claim.id = 'QM-9'; repeat.record.takenOn = TODAY;
+    expect(decideTicket(repeat, [first, repeat], TODAY).verdict).toBe('fight');
+    first.record.result = { paidCents: 120_000, askedCents: 120_000, on: TODAY };
+    expect(decideTicket(repeat, [first, repeat], TODAY).verdict).toBe('needs_proof');
   });
   it('blames the later claim for a repeat, in any order', () => {
     const d = decideTicket(tickets[7], [...tickets].reverse(), TODAY);

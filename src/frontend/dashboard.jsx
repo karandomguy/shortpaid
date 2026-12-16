@@ -1,15 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Button, DynamicTable, Inline, Label, Link, LoadingButton, Modal, ModalBody, ModalFooter,
-  ModalHeader, ModalTitle, ModalTransition, SectionMessage, Select, Spinner, Stack, Text,
+  ModalHeader, ModalTitle, ModalTransition, SectionMessage, Select, Spinner, Stack, Tab, TabList, TabPanel,
+  Tabs, Text,
 } from '@forge/react';
 import { rovo } from '@forge/bridge';
 import { LetterLozenge } from './letter';
 import { NewClaim } from './new-claim';
+import { Patterns } from './patterns';
+import { ResultLozenge } from './result';
 import { Amount, DeadlineLozenge, VerdictLozenge, call } from './shared';
 
 const SAMPLE_SIZE = 10;
-const HEAD = ['Ticket', 'Retailer', 'Answer', 'Held back', 'Fight', 'Accept', 'Waiting for proof', 'Letter', 'Deadline'];
+const HEAD = ['Ticket', 'Retailer', 'Answer', 'Held back', 'Fight', 'Accept', 'Waiting for proof', 'Progress', 'Deadline'];
+
+/** The result once there is an approved letter, otherwise where the letter stands. */
+const Progress = ({ claim }) => {
+  if (claim.result) return <ResultLozenge result={claim.result} />;
+  return claim.letterStatus ? <LetterLozenge status={claim.letterStatus} /> : <Text>-</Text>;
+};
 
 const Dashboard = () => {
   const [view, setView] = useState();
@@ -61,6 +70,22 @@ const Dashboard = () => {
     );
   }
   const options = view?.spaces?.map((s) => ({ value: s.key, label: `${s.name} (${s.key})` }));
+
+  const claimsTable = view && (
+    <DynamicTable
+      emptyView="No claims yet. Add one with New claim, or load the sample data to see how ShortPaid works."
+      head={{ cells: HEAD.map((c) => ({ key: c, content: c })) }}
+      rows={view.claims.map((c) => ({
+        key: c.key,
+        cells: [
+          <Link href={`/browse/${c.key}`} openNewTab>{c.key}</Link>,
+          c.retailer, <VerdictLozenge claim={c} />, c.heldBack, c.fight, c.accept, c.unresolved,
+          <Progress claim={c} />,
+          <DeadlineLozenge claim={c} />,
+        ].map((content, i) => ({ key: `${c.key}-${i}`, content })),
+      }))}
+    />
+  );
 
   return (
     <Stack space="space.300">
@@ -130,23 +155,20 @@ const Dashboard = () => {
           <Amount label="Fight" value={view.totals.fight} />
           <Amount label="Accept" value={view.totals.accept} />
           <Amount label="Waiting for proof" value={view.totals.unresolved} />
+          <Amount label="Won back" value={view.totals.wonBack} />
         </Inline>
       )}
 
-      {view && (
-        <DynamicTable
-          emptyView="No claims yet. Add one with New claim, or load the sample data to see how ShortPaid works."
-          head={{ cells: HEAD.map((c) => ({ key: c, content: c })) }}
-          rows={view.claims.map((c) => ({
-            key: c.key,
-            cells: [
-              <Link href={`/browse/${c.key}`} openNewTab>{c.key}</Link>,
-              c.retailer, <VerdictLozenge claim={c} />, c.heldBack, c.fight, c.accept, c.unresolved,
-              c.letterStatus ? <LetterLozenge status={c.letterStatus} /> : '-',
-              <DeadlineLozenge claim={c} />,
-            ].map((content, i) => ({ key: `${c.key}-${i}`, content })),
-          }))}
-        />
+      {view && view.claims.length === 0 && claimsTable}
+      {view && view.claims.length > 0 && (
+        <Tabs id="views">
+          <TabList>
+            <Tab>Claims</Tab>
+            <Tab>Why you lose money</Tab>
+          </TabList>
+          <TabPanel>{claimsTable}</TabPanel>
+          <TabPanel><Patterns patterns={view.patterns} accepted={view.totals.accept} /></TabPanel>
+        </Tabs>
       )}
 
       <ModalTransition>

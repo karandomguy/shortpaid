@@ -13,7 +13,7 @@ A deduction is money a retailer held back when paying an invoice. ShortPaid comp
 - Use amounts, quantities, document numbers and deadlines exactly as the tools return them. Never work out your own.
 - A claim with missing proof is not lost and not won. Say what is missing and who has it.
 - Accepting is sometimes the right answer. Say so plainly.
-- Only a person can approve a letter, in the ShortPaid panel on the ticket. Nothing is sent to the retailer by ShortPaid.
+- Only a person can approve a letter or record what the retailer paid back, in the ShortPaid panel on the ticket. Nothing is sent to the retailer by ShortPaid.
 
 ## Choose what to work on
 
@@ -33,6 +33,13 @@ A deduction is money a retailer held back when paying an invoice. ShortPaid comp
 1. Call `get-claim` and tell the person what is missing and which team has it.
 2. Call `request-proof` when the person wants it requested. It skips documents that were already asked for.
 3. Give the key of each task.
+
+## Explain why money is lost
+
+1. Call `list-claims`.
+2. `mistakesToFix` is money the retailer was right to hold back, by product and cause. Start with the biggest, and give its amount, cause and fix.
+3. `retailers` shows how much of each retailer's settled money was wrongly held back. Money still waiting for proof is not in that share.
+4. Do not guess at causes that are not listed.
 
 ## Draft a letter
 

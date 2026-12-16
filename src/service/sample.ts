@@ -1,6 +1,6 @@
 // Ten invented claims that show every answer ShortPaid can give.
 // All companies, products and numbers are made up.
-import type { ClaimRecord } from './records';
+import { claimView, decideLetter, recordResult, type ClaimRecord, type Ticket } from './records';
 
 const NORTHLANE = 'Northlane Stores';
 const QUILLMART = 'Quillmart';
@@ -60,7 +60,7 @@ export function sampleClaims(today: string): SampleClaim[] {
     },
   });
 
-  return [
+  const claims = [
     shortage(1, 'NL-4101', NORTHLANE, 'INV-1001', 'TEE-CLASSIC', { billed: 500, price: 40, claimed: 20, received: 492 }, 10, 6),
     shortage(2, 'NL-4102', NORTHLANE, 'INV-1002', 'HOODIE-ZIP', { billed: 300, price: 60, claimed: 30, received: 300 }, 12, 4),
     shortage(3, 'QM-7301', QUILLMART, 'INV-1003', 'DENIM-SLIM', { billed: 200, price: 55, claimed: 10, received: 190 }, 25, 20),
@@ -73,4 +73,15 @@ export function sampleClaims(today: string): SampleClaim[] {
     shortage(9, 'NL-4104', NORTHLANE, 'INV-1009', 'COAT-WOOL', { billed: 150, price: 70, claimed: 15, received: 150, signed: false }, 7, 9),
     shortage(10, 'QM-7306', QUILLMART, 'INV-1010', 'DRESS-WRAP', { billed: 160, price: 50, claimed: 16, received: 160, deducted: 1_000 }, 6, 18),
   ];
+
+  // Two claims are further along, so the dashboard shows money won back and a letter waiting for a reply.
+  const tickets: Ticket[] = claims.map(({ summary, record }, i) => ({ id: String(i), key: `S-${i}`, summary, record }));
+  const approve = (sample: number, on: string) => {
+    const ticket = tickets[sample - 1];
+    const { basis, text } = claimView(ticket, tickets, on).letter!;
+    return decideLetter(ticket, tickets, 'approve', { basis, text, reason: '' }, '', on);
+  };
+  claims[4].record = recordResult(approve(5, day(-6)), tickets, { outcome: 'full' }, '', day(-2)).record;
+  claims[7].record = approve(8, day(-4)).record;
+  return claims;
 }

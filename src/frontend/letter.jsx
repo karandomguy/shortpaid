@@ -11,7 +11,7 @@ const LOOK = {
 export const LetterLozenge = ({ status }) => <Lozenge appearance={LOOK[status][1]}>{LOOK[status][0]}</Lozenge>;
 
 /** The dispute letter. A person always reads it and approves it or sends it back. */
-export const Letter = ({ letter, busy, run, problem }) => {
+export const Letter = ({ letter, isClosed, busy, run, problem }) => {
   const [text, setText] = useState(letter.text);
   const [reason, setReason] = useState();
   const approved = letter.status === 'approved';
@@ -46,7 +46,7 @@ export const Letter = ({ letter, busy, run, problem }) => {
         />
         <HelperMessage>
           {approved
-            ? 'Also saved as a comment on this ticket. Copy it to the retailer. ShortPaid does not send it.'
+            ? `${letter.by ? 'Also saved as a comment on this ticket.' : 'This sample letter was approved in advance.'} Copy it to the retailer. ShortPaid does not send it.`
             : 'Nothing is sent to the retailer. The amounts must match this claim.'}
         </HelperMessage>
       </Stack>
@@ -57,7 +57,7 @@ export const Letter = ({ letter, busy, run, problem }) => {
         </Stack>
       )}
       {problem}
-      {approved && (
+      {approved && !isClosed && (
         <Inline>
           <LoadingButton isLoading={busy === 'reopenLetter'} isDisabled={Boolean(busy)} onClick={() => decide('reopenLetter')}>
             Change this letter
