@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   Button, DatePicker, HelperMessage, Inline, Label, LoadingButton, Modal, ModalBody, ModalFooter, ModalHeader,
-  ModalTitle, RadioGroup, SectionMessage, Stack, Text, TextArea, Textfield,
+  ModalTitle, RadioGroup, Stack, Text, TextArea, Textfield,
 } from '@forge/react';
 
 const TYPES = [
@@ -63,7 +63,6 @@ export const NewClaim = ({ onSubmit, onClose }) => {
       setBusy(false);
     }
   };
-  const problem = error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>;
 
   return (
     <Modal onClose={onClose} width="large">
@@ -76,6 +75,7 @@ export const NewClaim = ({ onSubmit, onClose }) => {
               onClick={() => {
                 const values = example(form.type);
                 setForm(values);
+                setError(undefined);
                 setStart({ values, round: start.round + 1 });
               }}
             >
@@ -109,10 +109,11 @@ export const NewClaim = ({ onSubmit, onClose }) => {
           >
             <TextArea {...box('invoiceRows')} placeholder={'sku,qty,unit price\nHAT-WOOL,200,25.00'} />
           </Field>
-          {problem}
         </Stack>
       </ModalBody>
       <ModalFooter>
+        {/* Beside the button, because the form scrolls and an error inside it can be out of sight. */}
+        {error && <Text color="color.text.danger">{error}</Text>}
         <Button appearance="subtle" isDisabled={busy} onClick={onClose}>Cancel</Button>
         <LoadingButton appearance="primary" isLoading={busy} onClick={submit}>Add claim</LoadingButton>
       </ModalFooter>

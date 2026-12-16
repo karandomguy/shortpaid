@@ -31,11 +31,14 @@ export const ProofForm = ({ doc, claim, busy, onSubmit, onCancel }) => {
         </HelperMessage>
       </Stack>
       {doc === 'receipt' && (
-        <Checkbox
-          label="The retailer signed this receipt"
-          isChecked={form.signed}
-          onChange={(e) => set({ signed: e.target.checked })}
-        />
+        <Stack space="space.050">
+          <Checkbox
+            label="The retailer signed this receipt"
+            isChecked={form.signed}
+            onChange={(e) => set({ signed: e.target.checked })}
+          />
+          <HelperMessage>Only a signed receipt can settle a claim.</HelperMessage>
+        </Stack>
       )}
       <Inline space="space.100">
         <LoadingButton
