@@ -35,7 +35,7 @@ flowchart LR
   P[Claim panel] --> S
   D[Dashboard] --> S
   R[Rovo agent] --> S
-  M[Other AI apps, via MCP] --> S
+  M[MCP tools] --> S
   S[Claim service] --> E[Decision engine]
   S --> J[(Jira tickets)]
 ```
