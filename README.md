@@ -1,39 +1,82 @@
-# Forge Hello World
+<img src="static/icons/shortpaid.svg" width="72" alt="">
 
-This project contains a Forge app written in Javascript that displays `Hello World!` in a Jira issue panel. 
+# ShortPaid
 
-See [developer.atlassian.com/platform/forge/](https://developer.atlassian.com/platform/forge) for documentation and tutorials explaining Forge.
+**ShortPaid tells a supplier whether to fight a retailer's short payment, and proves why.** It is a Jira app built on Atlassian Forge.
 
-## Requirements
+Big retailers often pay a supplier less than the invoice and give a reason, such as "20 cases never arrived". This is called a deduction. Many are valid and some are not, and the supplier has to prove which before a deadline. The proof usually sits with other teams.
 
-See [Set up Forge](https://developer.atlassian.com/platform/forge/set-up-forge/) for instructions to get set up.
+ShortPaid compares each claim with the invoice, the order and the signed delivery receipt, line by line. It then says how much to fight, how much to accept and what is still missing.
 
-## Quick start
+![A claim where the answer is to fight 12 cases and accept 8](docs/claim.png)
 
-- Modify your app frontend by editing the `src/frontend/index.jsx` file.
+## What it does
 
-- Modify your app backend by editing the `src/resolvers/index.js` file to define resolver functions. See [Forge resolvers](https://developer.atlassian.com/platform/forge/runtime-reference/custom-ui-resolver/) for documentation on resolver functions.
+- **Answers each claim line by line**, with the reason and the documents it rests on.
+- **Chases missing proof.** It creates a linked task for the team that has the document. The answer updates when the document arrives.
+- **Drafts the dispute letter.** A person edits it, approves it or sends it back. An amount that is not in the claim is refused.
+- **Ranks every claim** by days left, then by money.
+- **Works in chat.** A Rovo agent lists and explains claims, asks for proof and drafts letters. Other AI apps can use the same four actions through Atlassian MCP, once a site admin allows it.
 
-- Build and deploy your app by running:
+![The dashboard, with claims ranked by deadline](docs/dashboard.png)
+
+## Rules it never breaks
+
+- **AI never decides the money.** Plain code does all the maths. AI only explains and drafts.
+- **Every cent is accounted for** as fight, accept or waiting for proof.
+- **A person approves every letter.** The agent cannot, and nothing is sent to the retailer.
+- **An approval lapses if the answer changes**, for example when new proof arrives.
+- **It acts as the person using it**, so it can only see and change what Jira already allows them to.
+
+## How it is built
+
+```mermaid
+flowchart LR
+  P[Claim panel] --> S
+  D[Dashboard] --> S
+  R[Rovo agent] --> S
+  M[Other AI apps, via MCP] --> S
+  S[Claim service] --> E[Decision engine]
+  S --> J[(Jira tickets)]
 ```
+
+| Folder | What is in it |
+| --- | --- |
+| `src/engine` | The rules: fight, accept or ask for proof. Pure TypeScript with no Forge, network or AI |
+| `src/service` | Claims, letters, document reading and every call to Jira |
+| `src/agent` | The four actions for the Rovo agent and MCP |
+| `src/resolvers` | Connects the screens to the service |
+| `src/frontend` | The claim panel, dashboard and forms, in Forge UI Kit |
+| `skills` | The guide that teaches an AI agent how to handle deductions |
+
+Claims are stored on their own Jira tickets. There is no separate server or database.
+
+## Run it yourself
+
+You need Node.js, the [Forge CLI](https://developer.atlassian.com/platform/forge/set-up-forge/) and a Jira Cloud site where you are an admin.
+
+```sh
+npm install
+npm test                # no Atlassian account needed
+npm run typecheck
+
+forge register          # makes your own copy of the app
 forge deploy
-```
-
-- Install your app in an Atlassian site by running:
-```
 forge install
 ```
 
-- Develop your app by running `forge tunnel` to proxy invocations locally:
-```
-forge tunnel
-```
+Then open Jira, go to **Apps > ShortPaid**, pick a space and click **Load sample data**. Use a software or business space, because service management spaces are not supported.
 
-### Notes
-- Use the `forge deploy` command when you want to persist code changes.
-- Use the `forge install` command when you want to install the app on a new site.
-- Once the app is installed on a site, the site picks up the new app changes you deploy without needing to rerun the install command.
+To try a claim of your own, click **New claim**, then **Fill in an example**.
 
-## Support
+## Limits
 
-See [Get help](https://developer.atlassian.com/platform/forge/get-help/) for how to get help and provide feedback.
+- It handles shortages, wrong prices and repeat claims. Other deduction types are not covered.
+- Documents are pasted as rows from a spreadsheet or CSV file. It does not read PDFs or scans.
+- Amounts are in US dollars.
+
+## About
+
+Built by [Karan Kumar Bhagat](https://github.com/karandomguy) for Atlassian's Codegeist 2026 hackathon. Every company, product and number in the sample data is invented.
+
+[Privacy policy](https://karandomguy.github.io/shortpaid/privacy.html) · [Terms of service](https://karandomguy.github.io/shortpaid/terms.html)
