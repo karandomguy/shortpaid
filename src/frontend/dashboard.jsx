@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Button, DynamicTable, Inline, Label, Link, LoadingButton, Modal, ModalBody, ModalFooter,
+  Box, Button, DynamicTable, Inline, Label, Link, LoadingButton, Modal, ModalBody, ModalFooter,
   ModalHeader, ModalTitle, ModalTransition, SectionMessage, Select, Spinner, Stack, Tab, TabList, TabPanel,
-  Tabs, Text,
+  Tabs, Text, xcss,
 } from '@forge/react';
 import { rovo } from '@forge/bridge';
 import { LetterLozenge } from './letter';
@@ -12,6 +12,7 @@ import { ResultLozenge } from './result';
 import { Amount, DeadlineLozenge, VerdictLozenge, call } from './shared';
 
 const SAMPLE_SIZE = 10;
+const FULL_WIDTH = xcss({ width: '100%', paddingBlockStart: 'space.200' }); // A tab shrinks to fit its content otherwise.
 const HEAD = ['Ticket', 'Retailer', 'Answer', 'Held back', 'Fight', 'Accept', 'Waiting for proof', 'Progress', 'Deadline'];
 
 /** The result once there is an approved letter, otherwise where the letter stands. */
@@ -166,8 +167,10 @@ const Dashboard = () => {
             <Tab>Claims</Tab>
             <Tab>Why you lose money</Tab>
           </TabList>
-          <TabPanel>{claimsTable}</TabPanel>
-          <TabPanel><Patterns patterns={view.patterns} accepted={view.totals.accept} /></TabPanel>
+          <TabPanel><Box xcss={FULL_WIDTH}>{claimsTable}</Box></TabPanel>
+          <TabPanel>
+            <Box xcss={FULL_WIDTH}><Patterns patterns={view.patterns} accepted={view.totals.accept} /></Box>
+          </TabPanel>
         </Tabs>
       )}
 
