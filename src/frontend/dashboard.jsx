@@ -5,6 +5,7 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { rovo } from '@forge/bridge';
 import { LetterLozenge } from './letter';
+import { NewClaim } from './new-claim';
 import { Amount, DeadlineLozenge, VerdictLozenge, call } from './shared';
 
 const SAMPLE_SIZE = 10;
@@ -15,6 +16,7 @@ const Dashboard = () => {
   const [error, setError] = useState();
   const [busy, setBusy] = useState('getDashboard');
   const [confirming, setConfirming] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [hasRovo, setHasRovo] = useState(false);
 
   const run = async (name, spaceKey = view?.spaceKey) => {
@@ -32,6 +34,12 @@ const Dashboard = () => {
     run('getDashboard');
     rovo.isEnabled().then(setHasRovo).catch(() => {}); // Without Rovo, everything else still works.
   }, []);
+
+  const addClaim = async (form) => {
+    setView(await call('addClaim', { spaceKey: view.spaceKey, form })); // The form shows any error itself.
+    setError(undefined);
+    setAdding(false);
+  };
 
   const askAgent = async () => {
     try {
@@ -58,6 +66,14 @@ const Dashboard = () => {
     <Stack space="space.300">
       <Text>Find out which retailer claims to fight, which to accept, and what proof is missing.</Text>
       {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
+      {view?.created && (
+        <SectionMessage appearance="success" title="Claim added">
+          <Text>
+            <Link href={`/browse/${view.created}`} openNewTab>{view.created}</Link>
+            {` says: ${view.claims.find((c) => c.key === view.created)?.headline ?? 'open it to see the answer'}. Open it to add proof.`}
+          </Text>
+        </SectionMessage>
+      )}
       {view?.broken.length > 0 && (
         <SectionMessage appearance="warning">
           <Text>{`These claims have details that do not add up and are left out: ${view.broken.join(', ')}`}</Text>
@@ -78,6 +94,13 @@ const Dashboard = () => {
       )}
 
       <Inline space="space.100">
+        <Button
+          appearance={view?.claims.length ? 'primary' : 'default'}
+          isDisabled={Boolean(busy) || !view}
+          onClick={() => setAdding(true)}
+        >
+          New claim
+        </Button>
         <LoadingButton
           appearance={view?.claims.length ? 'default' : 'primary'}
           isLoading={busy === 'loadSample'}
@@ -112,7 +135,7 @@ const Dashboard = () => {
 
       {view && (
         <DynamicTable
-          emptyView="No claims yet. Load the sample data to see how ShortPaid works."
+          emptyView="No claims yet. Add one with New claim, or load the sample data to see how ShortPaid works."
           head={{ cells: HEAD.map((c) => ({ key: c, content: c })) }}
           rows={view.claims.map((c) => ({
             key: c.key,
@@ -127,6 +150,7 @@ const Dashboard = () => {
       )}
 
       <ModalTransition>
+        {adding && <NewClaim onSubmit={addClaim} onClose={() => setAdding(false)} />}
         {confirming && (
           <Modal onClose={() => setConfirming(false)}>
             <ModalHeader><ModalTitle>Remove sample data?</ModalTitle></ModalHeader>

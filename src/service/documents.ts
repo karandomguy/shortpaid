@@ -21,6 +21,14 @@ export function parsePricedLines(text: string): Parsed<PricedRow> {
   }));
 }
 
+/** What a retailer says never arrived: product, quantity. */
+export function parseClaimedRows(text: string): Parsed<{ sku: string; qty: number }> {
+  return parse(text, { sku: NAMES.sku, qty: NAMES.qty }, (cells, fail) => ({
+    sku: cells.sku,
+    qty: wholeNumber(cells.qty) ?? fail('quantity', cells.qty),
+  }));
+}
+
 /** Delivery receipts: product, quantity received. */
 export function parseReceiptLines(text: string): Parsed<ReceivedRow> {
   return parse(text, { sku: NAMES.sku, received: [...NAMES.received, ...NAMES.qty] }, (cells, fail) => ({
@@ -104,6 +112,9 @@ function wholeNumber(value: string): number | undefined {
   const v = plain(value);
   return /^\d{1,9}(\.0+)?$/.test(v) ? Number.parseInt(v, 10) : undefined;
 }
+
+/** "$1,250.50" to 125050. Undefined if it is not an amount. */
+export const parseMoney = (value: string): number | undefined => cents(value);
 
 /** Works on the digits, because 19.99 * 100 is not exactly 1999. */
 function cents(value: string): number | undefined {

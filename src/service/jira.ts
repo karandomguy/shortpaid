@@ -5,6 +5,7 @@ import { kvs } from '@forge/kvs';
 import type { ProofRequest } from '../engine/types';
 import { UserError } from './errors';
 import type { ClaimRecord, ProofTask, Ticket } from './records';
+import type { NewClaim } from './new-claim';
 import type { SampleClaim } from './sample';
 
 const PROPERTY = 'shortpaid-claim';
@@ -12,6 +13,7 @@ const PROOF_PROPERTY = 'shortpaid-proof';
 const PANEL_KEY = 'claim-panel'; // Keep in step with manifest.yml.
 const PAGE_SIZE = 100;
 const MAX_CLAIMS = 1_000;
+const MAX_RECORD = 32_000; // Jira refuses properties over 32,768 characters.
 
 async function jira(path: Route, options: { method?: string; body?: unknown } = {}): Promise<any> {
   const response = await api.asUser().requestJira(path, {
@@ -36,9 +38,10 @@ async function jira(path: Route, options: { method?: string; body?: unknown } = 
 const sampleIdsKey = (projectId: string) => `sample-tickets-${projectId}`;
 
 /** Claims in one space, or in every space the person can see. */
-export async function listClaims(project?: { id: string }): Promise<Ticket[]> {
-  // Search can lag a few seconds behind new tickets. Naming the sample ids makes Jira include them.
+export async function listClaims(project?: { id: string }, justCreated: string[] = []): Promise<Ticket[]> {
+  // Search can lag a few seconds behind new tickets. Naming their ids makes Jira include them.
   const sampleIds = project ? (await kvs.get<string[]>(sampleIdsKey(project.id))) ?? [] : [];
+  const newest = [...justCreated, ...sampleIds].slice(0, 50).map(Number);
   const tickets: Ticket[] = [];
   let nextPageToken: string | undefined;
   do {
@@ -49,7 +52,7 @@ export async function listClaims(project?: { id: string }): Promise<Ticket[]> {
         fields: ['summary'],
         properties: [PROPERTY],
         maxResults: PAGE_SIZE,
-        ...(sampleIds.length ? { reconcileIssues: sampleIds.slice(0, 50).map(Number) } : {}),
+        ...(newest.length ? { reconcileIssues: newest } : {}),
         ...(nextPageToken ? { nextPageToken } : {}),
       },
     });
@@ -98,7 +101,14 @@ export async function exists(issueKey: string): Promise<boolean> {
   }
 }
 
+function checkSize(record: ClaimRecord): void {
+  if (JSON.stringify(record).length > MAX_RECORD) {
+    throw new UserError('This claim is too big to save on one ticket. Paste only the products the retailer is disputing.');
+  }
+}
+
 export async function saveClaim(issueKey: string, record: ClaimRecord): Promise<void> {
+  checkSize(record);
   await jira(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY}`, { method: 'PUT', body: record });
 }
 
@@ -161,6 +171,15 @@ export async function createClaims(project: { id: string }, claims: SampleClaim[
     summary: c.summary, paragraphs: [c.description], property: { key: PROPERTY, value: c.record },
   })));
   await rememberSample(project, created.map((i) => i.id));
+}
+
+/** Adds a claim someone typed in. It is not a sample, so "Remove sample data" never touches it. */
+export async function createClaim(project: { id: string }, claim: NewClaim): Promise<{ id: string; key: string }> {
+  checkSize(claim.record);
+  const [created] = await createTickets(project, [{
+    summary: claim.summary, paragraphs: [claim.description], property: { key: PROPERTY, value: claim.record },
+  }]);
+  return created;
 }
 
 /** Creates a task that asks a team for a document, and links it to the claim. */

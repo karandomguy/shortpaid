@@ -146,6 +146,24 @@ describe('proof chasing', async () => {
     expect(await home('removeSample', 'CLAIM')).toMatchObject({ spaceKey: 'CLAIM', sampleCount: 0 });
     expect(await home('loadSample', 'CLAIM')).toMatchObject({ sampleCount: 10 });
   });
+  it('adds a typed claim, shows it at once, and never removes it with the sample', async () => {
+    fake.spaces = [{ id: '10001', key: 'CLAIM', name: 'Claims' }];
+    fake.lagging = true; // Search has not caught up with the new ticket yet.
+    const day = new Date().toISOString().slice(0, 10);
+    const form = {
+      type: 'shortage', retailer: 'Harbour Goods', claimNo: 'HG-1', invoiceNo: 'INV-77', heldBack: '250', takenOn: day, disputeBy: '',
+      claimRows: 'sku,qty\nHAT-WOOL,10', invoiceRows: 'sku,qty,unit price\nHAT-WOOL,200,25',
+    };
+    const add = (payload: object) => buttons.get('addClaim')!({ context: { extension: { type: 'jira:globalPage' } }, payload: { spaceKey: 'CLAIM', ...payload } });
+    const { data } = await add({ form });
+    expect(data.claims).toHaveLength(11);
+    expect(data.claims.find((c: any) => c.key === data.created)).toMatchObject({ retailer: 'Harbour Goods', headline: 'Proof missing for $250.00' });
+    fake.lagging = false;
+    expect((await add({ form })).error).toContain(`already here, in ${data.created}`);
+    expect((await add({})).error).toBe('Enter the retailer.');
+    const left = (await buttons.get('removeSample')!({ context: { extension: { project } }, payload: {} })).data;
+    expect(left.claims.map((c: any) => c.key)).toEqual([data.created]);
+  });
   it('opens the panel on every sample ticket', () => {
     for (const i of fake.issues.values()) expect(i.properties[`${EXTENSION}claim-panel`][0].collapsed).toBe(false);
   });

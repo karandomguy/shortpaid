@@ -116,7 +116,7 @@ export function decideLetter(
   return { ...ticket, record: noted({ ...ticket.record, letter }, `Letter sent back: ${reason}`, today) };
 }
 
-function summarise(errors: string[]): string {
+export function summarise(errors: string[]): string {
   const shown = errors.slice(0, 3).join('. ');
   return errors.length > 3 ? `${shown}. And ${errors.length - 3} more problems.` : `${shown}.`;
 }
@@ -180,12 +180,14 @@ export function claimView(ticket: Ticket, all: Ticket[], today: string) {
 export function dashboardView(tickets: Ticket[], today: string) {
   const totals = { heldBack: 0, fight: 0, accept: 0, unresolved: 0 };
   const claims: (Omit<ReturnType<typeof claimView>, 'letter'> & { letterStatus?: LetterView['status'] })[] = [];
+  const size = new Map<string, number>();
   const broken: string[] = [];
   for (const ticket of tickets) {
     try {
       const d = decideTicket(ticket, tickets, today);
       const { letter, ...view } = claimView(ticket, tickets, today);
       claims.push({ ...view, letterStatus: letter?.status });
+      size.set(ticket.key, ticket.record.claim.deductedCents);
       totals.heldBack += ticket.record.claim.deductedCents;
       totals.fight += d.fightCents;
       totals.accept += d.acceptCents;
@@ -194,8 +196,9 @@ export function dashboardView(tickets: Ticket[], today: string) {
       broken.push(ticket.key); // One bad ticket must not hide the rest.
     }
   }
-  // The most urgent claims come first. Claims with no deadline go last.
-  claims.sort((a, b) => (a.deadline.daysLeft ?? Infinity) - (b.deadline.daysLeft ?? Infinity));
+  // The most urgent claims come first, then the biggest. Claims with no deadline go last.
+  const daysLeft = (c: (typeof claims)[number]) => c.deadline.daysLeft ?? Number.MAX_SAFE_INTEGER;
+  claims.sort((a, b) => daysLeft(a) - daysLeft(b) || size.get(b.key)! - size.get(a.key)!);
   return {
     claims,
     broken,
