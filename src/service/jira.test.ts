@@ -299,6 +299,16 @@ describe('proof chasing', async () => {
     await press('removeSample');
     expect(fake.issues.size).toBe(0);
   });
+  it('asks for all missing proof in one click, and never twice', async () => {
+    fake.lagging = false;
+    const before = fake.issues.size;
+    const first = await press('requestAllProof');
+    expect(first.asked).toBe(2); // Sample claims 4 and 9 need a receipt.
+    expect(fake.issues.size).toBe(before + 2);
+    expect(first.claims.filter((c: any) => c.nextStep.kind === 'ask')).toHaveLength(0);
+    expect((await press('requestAllProof')).asked).toBe(0);
+    expect(fake.issues.size).toBe(before + 2);
+  });
   it('keeps claims from other reports when the sample is removed', async () => {
     const text = 'retailer,claim,invoice,sku,qty,amount,invoice qty,invoice price\nHarbour Goods,HG-9,INV-90,HAT-WOOL,4,100,50,25';
     expect((await press('runImport', undefined, { text })).imported).toBe(1);

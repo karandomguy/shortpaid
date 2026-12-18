@@ -13,6 +13,10 @@ import { DisputeWindows } from './windows';
 import { Amount, DeadlineLozenge, VerdictLozenge, call } from './shared';
 
 const SAMPLE_SIZE = 10;
+// The same colours as the answer labels, whatever the amounts.
+const CHART_COLOURS = [
+  { key: 'Fight', value: '#22A06B' }, { key: 'Accept', value: '#8590A2' }, { key: 'Waiting for proof', value: '#E2B203' },
+];
 const FULL_WIDTH = xcss({ width: '100%', paddingBlockStart: 'space.200' }); // A tab shrinks to fit its content otherwise.
 const HEAD = ['Ticket', 'Retailer', 'Answer', 'Held back', 'Fight', 'Accept', 'Waiting for proof', 'Next step', 'Deadline'];
 
@@ -81,6 +85,8 @@ const Dashboard = () => {
       </SectionMessage>
     );
   }
+  // Claims with a document nobody has asked for yet.
+  const unasked = view?.claims?.filter((c) => c.proofRequests.some((p) => !p.requestedIn && p.doc !== 'other')).length ?? 0;
   const options = view?.spaces?.map((s) => ({ value: s.key, label: `${s.name} (${s.key})` }));
 
   const claimsTable = view && (
@@ -109,6 +115,11 @@ const Dashboard = () => {
             <Link href={`/browse/${view.created}`} openNewTab>{view.created}</Link>
             {` says: ${view.claims.find((c) => c.key === view.created)?.headline ?? 'open it to see the answer'}. Open it to add proof.`}
           </Text>
+        </SectionMessage>
+      )}
+      {view?.asked > 0 && (
+        <SectionMessage appearance="success" title={`Asked for ${view.asked} missing ${view.asked === 1 ? 'document' : 'documents'}`}>
+          <Text>Each team now has a linked task that says exactly what is needed. The claims update when the proof is added.</Text>
         </SectionMessage>
       )}
       {view?.imported > 0 && (
@@ -144,6 +155,11 @@ const Dashboard = () => {
           New claim
         </Button>
         <Button isDisabled={Boolean(busy) || !view} onClick={() => setImporting(true)}>Import report</Button>
+        {unasked > 0 && (
+          <LoadingButton isLoading={busy === 'requestAllProof'} isDisabled={Boolean(busy)} onClick={() => run('requestAllProof')}>
+            {`Ask for all missing proof (${unasked})`}
+          </LoadingButton>
+        )}
         <LoadingButton
           appearance={view?.claims.length ? 'default' : 'primary'}
           isLoading={busy === 'loadSample'}
@@ -186,8 +202,9 @@ const Dashboard = () => {
               colorAccessor="part"
               labelAccessor="part"
               valueAccessor="dollars"
-              width={320}
-              height={200}
+              width={380}
+              height={240}
+              colorPalette={CHART_COLOURS}
               hideMenu
             />
           )}

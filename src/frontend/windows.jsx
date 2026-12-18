@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Button, HelperMessage, Inline, Label, LoadingButton, Modal, ModalBody, ModalFooter, ModalHeader, ModalTitle,
-  Spinner, Stack, Text, Textfield,
+  Box, Button, HelperMessage, Inline, Label, LoadingButton, Modal, ModalBody, ModalFooter, ModalHeader, ModalTitle,
+  Spinner, Stack, Text, Textfield, xcss,
 } from '@forge/react';
+
+const NAME = xcss({ width: '200px' });
 import { call } from './shared';
 
 /** How many days each retailer allows for a dispute. ShortPaid never guesses these: the user types them in. */
@@ -38,7 +40,7 @@ export const DisputeWindows = ({ onClose }) => {
           {!rows && !error && <Spinner label="Loading" />}
           {rows?.map((row, i) => (
             <Inline key={row.retailer} space="space.200" alignBlock="center">
-              <Label labelFor={`days-${i}`}>{row.retailer}</Label>
+              <Box xcss={NAME}><Label labelFor={`days-${i}`}>{row.retailer}</Label></Box>
               <Textfield
                 id={`days-${i}`}
                 width={80}

@@ -97,8 +97,8 @@ export const listClaimsAction = action('list-claims', async ({ projectKey }) => 
     })),
     // Money the retailer was right about, by product and cause, then how each retailer behaves.
     lostByCause: patterns.causes,
-    mistakesToFix: patterns.losses.slice(0, 10),
-    retailers: patterns.retailers.slice(0, 10),
+    mistakesToFix: patterns.losses.slice(0, 10).map(({ lostDollars, ...l }) => l),
+    retailers: patterns.retailers.slice(0, 10).map(({ wrongDollars, validDollars, ...r }) => r),
     ...(claims.length > MAX_LISTED ? { note: `Only the ${MAX_LISTED} most urgent claims are listed. The totals include all of them.` } : {}),
     ...(broken.length ? { leftOut: `These claims do not add up and are left out: ${broken.join(', ')}` } : {}),
   };

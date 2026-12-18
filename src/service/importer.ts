@@ -89,8 +89,8 @@ export function planImport(text: string, existing: Ticket[], windows: Windows, t
       items.push({
         ...base, heldBack: money(claim.record.claim.deductedCents), status: 'new', claim,
         deadline: claim.record.claim.disputeBy ?? 'Not set',
-        note: !form.disputeBy ? `No deadline: set ${first.retailer}'s dispute window to fill it in`
-          : first.disputeBy ? 'Ready' : `Ready. Deadline from ${first.retailer}'s ${windowFor(windows, first.retailer)!.days}-day window`,
+        note: !form.disputeBy ? `No deadline. Set a dispute window for ${first.retailer} to fill it in`
+          : first.disputeBy ? 'Ready' : `Ready. Deadline set by the ${windowFor(windows, first.retailer)!.days}-day dispute window`,
       });
     } catch (error) {
       const message = (error as Error).message;

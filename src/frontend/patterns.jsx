@@ -23,8 +23,8 @@ export const Patterns = ({ patterns, accepted }) => (
       {patterns.losses.length > 0 && (
         <HorizontalBarChart
           data={patterns.losses.map((l) => ({ product: l.product, dollars: l.lostDollars }))}
-          xAccessor="dollars"
-          yAccessor="product"
+          xAccessor="product"
+          yAccessor="dollars"
           title="Money lost by product ($)"
           height={Math.max(160, 48 * patterns.losses.length)}
           hideMenu
@@ -52,9 +52,10 @@ export const Patterns = ({ patterns, accepted }) => (
             { retailer: r.retailer, part: 'Wrongly held back', dollars: r.wrongDollars },
             { retailer: r.retailer, part: 'Rightly held back', dollars: r.validDollars },
           ])}
-          xAccessor="dollars"
-          yAccessor="retailer"
+          xAccessor="retailer"
+          yAccessor="dollars"
           colorAccessor="part"
+          colorPalette={[{ key: 'Wrongly held back', value: '#1D7AFC' }, { key: 'Rightly held back', value: '#8590A2' }]}
           title="Wrong and right deductions by retailer ($)"
           height={Math.max(140, 60 * patterns.retailers.length)}
           hideMenu

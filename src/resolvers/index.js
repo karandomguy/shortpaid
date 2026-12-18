@@ -49,7 +49,7 @@ const defineForSpace = (name, run) => define(name, async ({ project }, { spaceKe
   const done = (run && await run(space, payload)) || {};
   const claims = await listClaims(space, done.ids ?? []);
   return {
-    ...dashboardView(claims, today()), spaces, spaceKey: space.key, created: done.created, imported: done.imported,
+    ...dashboardView(claims, today()), spaces, spaceKey: space.key, created: done.created, imported: done.imported, asked: done.asked,
   };
 });
 
@@ -186,6 +186,28 @@ defineForSpace('runImport', async (project, payload) => {
   if (claims.length === 0) throw new UserError('Nothing new to add. Every claim in this report is already here or has a problem.');
   const created = await createImported(project, claims);
   return { ids: created.map((c) => c.id), imported: created.length };
+});
+
+const MAX_ASK = 12; // Keeps one click well inside Forge's time limit. Press again for the rest.
+
+/** Asks every team for every document that has not been asked for yet, on open claims. */
+defineForSpace('requestAllProof', async (project) => {
+  const all = await listClaims(project);
+  const todo = [];
+  for (const claim of all) {
+    try {
+      const open = claimView(claim, all, today()).proofRequests.filter((r) => !r.requestedIn && r.doc !== 'other');
+      if (open.length) todo.push({ claim, open });
+    } catch {
+      // A claim that does not add up is listed on the dashboard instead.
+    }
+  }
+  const batch = todo.slice(0, MAX_ASK);
+  await Promise.all(batch.map(async ({ claim, open }) => {
+    let current = claim;
+    for (const request of open) current = await askForProof(project, current, request);
+  }));
+  return { asked: batch.reduce((n, t) => n + t.open.length, 0) };
 });
 
 define('getWindows', async () => {

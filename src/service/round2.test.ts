@@ -59,7 +59,7 @@ describe('import a report', () => {
       ['BW-118', 'new', '$420.00', '2026-12-27'], ['BW-119', 'new', '$320.00', '2026-12-27'], ['QM-7302', 'exists', '-', '-'],
     ]);
     expect(plan.items[8].note).toBe('Already in CLAIM-5, so it is skipped');
-    expect(plan.items[0].note).toBe("Ready. Deadline from Northlane Stores's 30-day window");
+    expect(plan.items[0].note).toBe('Ready. Deadline set by the 30-day dispute window');
     const both = plan.items[5].claim!.record;
     expect(both.claim.lines).toEqual([{ sku: 'HOODIE-ZIP', qty: 10 }, { sku: 'TEE-STRIPE', qty: 5 }]);
     expect(both.evidence.invoice!.lines).toHaveLength(2);
@@ -79,12 +79,12 @@ describe('import a report', () => {
   });
   it('says when there is no window, and explains bad rows without stopping the others', () => {
     const plan = planImport(sampleReport(TODAY), [], {}, TODAY);
-    expect(plan.items[0]).toMatchObject({ deadline: 'Not set', note: "No deadline: set Northlane Stores's dispute window to fill it in" });
+    expect(plan.items[0]).toMatchObject({ deadline: 'Not set', note: 'No deadline. Set a dispute window for Northlane Stores to fill it in' });
     const bad = 'retailer,claim,invoice,sku,qty,amount\nA,1,INV-1,HAT,5,abc\nA,2,INV-2,HAT,5,10\nB,3,INV-3,HAT,x,10\nC,4,INV-4,HAT,1,10\nC,4,INV-5,CAP,1,10';
     const result = planImport(bad, [], {}, TODAY);
     expect(result.items.map((i) => [i.claimNo, i.status, i.note])).toEqual([
       ['1', 'problem', 'Row 2: "abc" is not an amount held back.'],
-      ['2', 'new', 'No deadline: set A\'s dispute window to fill it in'],
+      ['2', 'new', 'No deadline. Set a dispute window for A to fill it in'],
       ['3', 'problem', 'Row 4: "x" is not a quantity.'],
       ['4', 'problem', 'Rows 5, 6: the rows of one claim show different invoice numbers.'],
     ]);
