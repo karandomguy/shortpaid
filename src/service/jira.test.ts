@@ -280,6 +280,7 @@ describe('proof chasing', async () => {
     await press('approveLetter', key, open.letter);
     const closed = (await press('saveResult', key, { outcome: 'full' })).claim;
     expect(closed).toMatchObject({ wonBack: '$800.00', proofRequests: [] });
+    expect(closed.history.at(-1).text).toBe('Quillmart paid back all $800.00.');
     expect([...fake.issues.values()].find((i) => i.key === task).done).toBe(true);
   });
   it('removes proof tasks along with the sample', async () => {

@@ -142,7 +142,9 @@ export function recordResult(ticket: Ticket, all: Ticket[], choice: ResultChoice
   const { retailer } = ticket.record.claim;
   const text = result.paidCents === 0
     ? `${retailer} refused to pay back ${money(askedCents)}.`
-    : `${retailer} paid back ${money(result.paidCents)} of ${money(askedCents)}.`;
+    : result.paidCents === askedCents
+      ? `${retailer} paid back all ${money(askedCents)}.`
+      : `${retailer} paid back ${money(result.paidCents)} of ${money(askedCents)}.`;
   return { ...ticket, record: noted({ ...ticket.record, result }, text, today) };
 }
 
