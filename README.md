@@ -23,9 +23,11 @@ ShortPaid compares each claim with the invoice, the order and the signed deliver
 - **Ranks every claim** by days left, then by money.
 - **Works in chat.** A Rovo agent lists and explains claims, asks for proof and drafts letters. Other AI apps can use the same four actions through Atlassian MCP, once a site admin allows it.
 
-![The dashboard, with claims ranked by deadline and the money won back](docs/dashboard.png)
+![The dashboard: claims due this week, where the money is, and the next step on every claim](docs/dashboard.png)
 
-![The Why you lose money tab, with the mistakes to fix and how often each retailer is wrong](docs/patterns.png)
+![Importing a deduction report: every claim is checked before anything is added](docs/import.png)
+
+![Why you lose money: the mistakes to fix and how often each retailer is wrong](docs/patterns.png)
 
 ## Rules it never breaks
 
