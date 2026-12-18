@@ -12,11 +12,14 @@ ShortPaid compares each claim with the invoice, the order and the signed deliver
 
 ## What it does
 
+- **Imports a deduction report.** Paste or upload the report from a retailer's portal. ShortPaid previews every claim, skips the ones already in Jira and adds up to 50 at once. Missing deadlines come from each retailer's dispute window, which the user sets.
 - **Answers each claim line by line**, with the reason and the documents it rests on.
+- **Says what to do next** on every claim, and puts claims due within a week at the top.
 - **Chases missing proof.** It creates a linked task for the team that has the document. The answer updates when the document arrives.
 - **Drafts the dispute letter.** A person edits it, approves it or sends it back. An amount that is not in the claim is refused.
 - **Tracks the result.** Once the retailer replies, a person records what was paid back. The dashboard shows the total won back and how long each letter has waited.
-- **Shows why you lose money.** It groups the claims the retailer was right about by product and cause, with what to fix. It also shows how often each retailer is wrong.
+- **Shows why you lose money.** With charts, it groups the claims the retailer was right about by product and cause, with what to fix. It also shows how often each retailer is wrong.
+- **Watches the deadlines.** Once a day, it comments on claims within 3 days of their deadline that still need work.
 - **Ranks every claim** by days left, then by money.
 - **Works in chat.** A Rovo agent lists and explains claims, asks for proof and drafts letters. Other AI apps can use the same four actions through Atlassian MCP, once a site admin allows it.
 
@@ -39,6 +42,7 @@ flowchart LR
   P[Claim panel] --> S
   D[Dashboard] --> S
   R[Rovo agent] --> S
+  T[Daily check] --> S
   M[MCP tools] --> S
   S[Claim service] --> E[Decision engine]
   S --> J[(Jira tickets)]
@@ -47,7 +51,7 @@ flowchart LR
 | Folder | What is in it |
 | --- | --- |
 | `src/engine` | The rules: fight, accept or ask for proof. Pure TypeScript with no Forge, network or AI |
-| `src/service` | Claims, letters, results, loss patterns, document reading and every call to Jira |
+| `src/service` | Claims, letters, results, loss patterns, report import, the daily check, document reading and every call to Jira |
 | `src/agent` | The four actions for the Rovo agent and MCP |
 | `src/resolvers` | Connects the screens to the service |
 | `src/frontend` | The claim panel, dashboard and forms, in Forge UI Kit |
@@ -76,7 +80,7 @@ To try a claim of your own, click **New claim**, then **Fill in an example**.
 ## Limits
 
 - It handles shortages, wrong prices and repeat claims. Other deduction types are not covered.
-- Documents are pasted as rows from a spreadsheet or CSV file. It does not read PDFs or scans.
+- Reports and documents are CSV files or rows pasted from a spreadsheet. It does not read PDFs or scans.
 - Amounts are in US dollars.
 
 ## About
