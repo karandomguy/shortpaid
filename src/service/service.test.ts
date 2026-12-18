@@ -43,7 +43,8 @@ describe('sample data', () => {
     expect(claimView(tickets[0], tickets, TODAY).result).toBeUndefined();
   });
   it('shows which mistakes cost the most, and adds up to the accepted total', () => {
-    const { losses } = dashboardView(tickets, TODAY).patterns;
+    const { losses, causes } = dashboardView(tickets, TODAY).patterns;
+    expect(causes).toEqual([{ cause: 'Short delivery', lost: '$870.00' }, { cause: 'Wrong price on the invoice', lost: '$700.00' }]);
     expect(losses.map((l) => [l.product, l.cause, l.lost, l.cases])).toEqual([
       ['DENIM-SLIM', 'Short delivery', '$550.00', 10], ['POLO-KNIT', 'Wrong price on the invoice', '$400.00', 200],
       ['TEE-CLASSIC', 'Short delivery', '$320.00', 8], ['SHORTS-LINEN', 'Wrong price on the invoice', '$300.00', 150],

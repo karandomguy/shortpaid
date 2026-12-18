@@ -33,7 +33,12 @@ export function findPatterns(decided: { ticket: Ticket; decision: Decision }[]) 
     }
   }
 
+  const byCause = new Map<string, number>();
+  for (const { type, cents } of losses.values()) byCause.set(CAUSES[type].cause, (byCause.get(CAUSES[type].cause) ?? 0) + cents);
+
   return {
+    /** Totals per cause, so nobody has to add the rows up themselves. */
+    causes: [...byCause].sort(([, a], [, b]) => b - a).map(([cause, cents]) => ({ cause, lost: money(cents) })),
     losses: [...losses.values()].sort((a, b) => b.cents - a.cents).map(({ product, type, cents, cases, tickets }) => ({
       product, ...CAUSES[type], lost: money(cents), cases, tickets,
     })),

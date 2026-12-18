@@ -37,9 +37,10 @@ A deduction is money a retailer held back when paying an invoice. ShortPaid comp
 ## Explain why money is lost
 
 1. Call `list-claims`.
-2. `mistakesToFix` is money the retailer was right to hold back, by product and cause. Start with the biggest, and give its amount, cause and fix.
-3. `retailers` shows how much of each retailer's settled money was wrongly held back. Money still waiting for proof is not in that share.
-4. Do not guess at causes that are not listed.
+2. `lostByCause` gives the total for each cause. Use those totals, never add rows up yourself.
+3. `mistakesToFix` is money the retailer was right to hold back, by product and cause. Start with the biggest, and give its amount, cause and fix.
+4. `retailers` shows how much of each retailer's settled money was wrongly held back. Money still waiting for proof is not in that share.
+5. Do not guess at causes that are not listed.
 
 ## Draft a letter
 

@@ -91,6 +91,7 @@ export const listClaimsAction = action('list-claims', async ({ projectKey }) => 
       missingProof: c.proofRequests.map((p) => `${p.need} (${p.team}${p.requestedIn ? `, asked in ${p.requestedIn}` : ', not asked yet'})`),
     })),
     // Money the retailer was right about, by product and cause, then how each retailer behaves.
+    lostByCause: patterns.causes,
     mistakesToFix: patterns.losses.slice(0, 10),
     retailers: patterns.retailers.slice(0, 10),
     ...(claims.length > MAX_LISTED ? { note: `Only the ${MAX_LISTED} most urgent claims are listed. The totals include all of them.` } : {}),
