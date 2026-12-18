@@ -22,7 +22,13 @@ describe('sample data', () => {
   });
   it('adds up on the dashboard', () => {
     const view = dashboardView(tickets, TODAY);
-    expect(view.totals).toEqual({ heldBack: '$8,450.00', fight: '$4,430.00', accept: '$1,570.00', unresolved: '$2,450.00', wonBack: '$500.00' });
+    expect(view.totals).toEqual({
+      heldBack: '$8,450.00', fight: '$4,430.00', accept: '$1,570.00', unresolved: '$2,450.00', wonBack: '$500.00',
+      dueSoon: '$3,480.00', dueSoonCount: 3,
+    });
+    expect(view.chart).toEqual([
+      { part: 'Fight', dollars: 4430 }, { part: 'Accept', dollars: 1570 }, { part: 'Waiting for proof', dollars: 2450 },
+    ]);
     expect(view).toMatchObject({ sampleCount: 10, broken: [] });
   });
   it('puts the answer in cases for shortages and money for prices', () => {
@@ -51,7 +57,7 @@ describe('sample data', () => {
     ]);
   });
   it('shows how often each retailer is wrong, leaving out money still waiting for proof', () => {
-    expect(dashboardView(tickets, TODAY).patterns.retailers).toEqual([
+    expect(dashboardView(tickets, TODAY).patterns.retailers).toMatchObject([
       { retailer: 'Northlane Stores', claims: 4, heldBack: '$4,150.00', wrong: '$2,780.00', valid: '$320.00', wonBack: '$500.00', wrongShare: '90%' },
       { retailer: 'Quillmart', claims: 6, heldBack: '$4,300.00', wrong: '$1,650.00', valid: '$1,250.00', wonBack: '$0.00', wrongShare: '57%' },
     ]);

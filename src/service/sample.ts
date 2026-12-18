@@ -85,3 +85,34 @@ export function sampleClaims(today: string): SampleClaim[] {
   claims[7].record = approve(8, day(-4)).record;
   return claims;
 }
+
+/**
+ * An invented deduction report, as a retailer portal might export it, for trying "Import report".
+ * One row is claim 4 of the sample again, to show that claims already in Jira are skipped.
+ */
+export function sampleReport(today: string): string {
+  const day = (offset: number) =>
+    new Date(Date.parse(`${today}T00:00:00Z`) + offset * DAY_MS).toISOString().slice(0, 10);
+  const rows = [
+    ['Northlane Stores', 'NL-4201', 'INV-2001', 'Shortage', 'TEE-CLASSIC', '12', '', '480.00', day(-2), '', '300', '40.00'],
+    ['Northlane Stores', 'NL-4202', 'INV-2002', 'Pricing', 'POLO-KNIT', '150', '48.00', '600.00', day(-2), '', '150', '52.00'],
+    ['Northlane Stores', 'NL-4203', 'INV-2008', 'Shortage', 'DRESS-WRAP', '9', '', '450.00', day(-1), day(5), '180', '50.00'],
+    ['Quillmart', 'QM-7401', 'INV-2003', 'Shortage', 'DENIM-SLIM', '8', '', '440.00', day(-3), '', '120', '55.00'],
+    ['Quillmart', 'QM-7402', 'INV-2004', 'Shortage', 'JACKET-RAIN', '20', '', '960.00', day(-3), '', '250', '48.00'],
+    ['Quillmart', 'QM-7403', 'INV-2005', 'Shortage', 'HOODIE-ZIP', '10', '', '600.00', day(-1), '', '200', '60.00'],
+    ['Quillmart', 'QM-7403', 'INV-2005', 'Shortage', 'TEE-STRIPE', '5', '', '200.00', day(-1), '', '100', '40.00'],
+    ['Brightway Market', 'BW-118', 'INV-2006', 'Shortage', 'COAT-WOOL', '6', '', '420.00', day(-4), day(12), '90', '70.00'],
+    ['Brightway Market', 'BW-119', 'INV-2007', 'Pricing', 'SHORTS-LINEN', '80', '40.00', '320.00', day(-4), day(12), '80', '44.00'],
+    ['Quillmart', 'QM-7302', 'INV-1004', 'Shortage', 'JACKET-RAIN', '25', '', '1200.00', day(-8), '', '', ''],
+  ];
+  const header = 'retailer,claim number,invoice number,reason,sku,qty,claimed price,amount,date,dispute by,invoice qty,invoice price';
+  return [header, ...rows.map((r) => r.join(','))].join('\n');
+}
+
+/** Claims from the sample report count as sample data, so "Remove sample data" takes them away too. */
+export const REPORT_SAMPLE_NUMBERS: Record<string, number> = {
+  'NL-4201': 11, 'NL-4202': 12, 'NL-4203': 13, 'QM-7401': 14, 'QM-7402': 15, 'QM-7403': 16, 'BW-118': 17, 'BW-119': 18, 'QM-7302': 4,
+};
+
+/** Dispute windows for the invented retailers, set when the sample loads unless the user already set them. */
+export const SAMPLE_WINDOWS = [{ retailer: 'Northlane Stores', days: 30 }, { retailer: 'Quillmart', days: 45 }];

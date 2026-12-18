@@ -67,7 +67,7 @@ vi.mock('@forge/api', async (original) => {
     if (method === 'PUT') { issue.properties[rest.replace('/properties/', '')] = data; return reply(200); }
     return reply(200, issue);
   };
-  return { default: { asUser: () => ({ requestJira }) }, route, getAppContext: () => ({ environmentAri: { toString: () => 'ari:cloud:ecosystem::environment/app/env' } }) };
+  return { default: { asUser: () => ({ requestJira }), asApp: () => ({ requestJira }) }, route, getAppContext: () => ({ environmentAri: { toString: () => 'ari:cloud:ecosystem::environment/app/env' } }) };
 });
 
 const EXTENSION = 'ari:cloud:ecosystem::extension/app/env/static/';
@@ -283,6 +283,56 @@ describe('proof chasing', async () => {
     expect(closed.history.at(-1).text).toBe('Quillmart paid back all $800.00.');
     expect([...fake.issues.values()].find((i) => i.key === task).done).toBe(true);
   });
+  it('imports a report: previews first, adds only new claims, and removes the sample report with the sample', async () => {
+    fake.lagging = true;
+    const { text } = await press('sampleReport');
+    const plan = await press('previewImport', undefined, { text });
+    expect(plan).toMatchObject({ newCount: 8, problems: [] });
+    expect(plan.items[0].claim).toBeUndefined(); // The screen never gets the records to send back.
+    expect(plan.items[0].deadline).not.toBe('Not set'); // Loading the sample set the retailers' windows.
+    expect(fake.issues.size).toBe(10);
+
+    const after = await press('runImport', undefined, { text });
+    expect(after).toMatchObject({ imported: 8 });
+    expect(after.claims).toHaveLength(18);
+    expect((await press('runImport', undefined, { text }).catch((e) => e.message))).toContain('Nothing new to add');
+    await press('removeSample');
+    expect(fake.issues.size).toBe(0);
+  });
+  it('keeps claims from other reports when the sample is removed', async () => {
+    const text = 'retailer,claim,invoice,sku,qty,amount,invoice qty,invoice price\nHarbour Goods,HG-9,INV-90,HAT-WOOL,4,100,50,25';
+    expect((await press('runImport', undefined, { text })).imported).toBe(1);
+    await press('removeSample');
+    expect([...fake.issues.values()].map((i) => i.properties['shortpaid-claim'].claim.id)).toEqual(['HG-9']);
+  });
+  it('saves dispute windows and uses them for new claims', async () => {
+    fake.lagging = false;
+    expect(await press('saveWindows', undefined, { windows: [{ retailer: 'Harbour Goods', days: '20' }] })).toEqual({
+      windows: [{ retailer: 'Harbour Goods', days: 20 }],
+    });
+    await expect(press('saveWindows', undefined, { windows: [{ retailer: 'X', days: '-1' }] })).rejects.toThrow('from 1 to 730');
+    const listed = (await press('getWindows')).windows;
+    expect(listed[0]).toEqual({ retailer: 'Harbour Goods', days: 20 });
+    expect(listed.map((w: any) => w.retailer)).toContain('Quillmart'); // Retailers with claims are offered too.
+    const day = new Date().toISOString().slice(0, 10);
+    const form = {
+      type: 'shortage', retailer: 'harbour goods', claimNo: 'HG-2', invoiceNo: 'INV-78', heldBack: '50', takenOn: day, disputeBy: '',
+      claimRows: 'sku,qty\nHAT-WOOL,2', invoiceRows: '',
+    };
+    const added = await press('addClaim', undefined, { form });
+    const record = [...fake.issues.values()].find((i) => i.key === added.created).properties['shortpaid-claim'];
+    expect(record.claim.disputeBy).toBe(new Date(Date.parse(`${day}T00:00:00Z`) + 20 * 86_400_000).toISOString().slice(0, 10));
+  });
+  it('comments once on claims close to their deadline, as the app', async () => {
+    const { runDeadlineCheck } = await import('./reminders');
+    const in2days = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    fake.lagging = false;
+    expect(await runDeadlineCheck(in2days)).toBeGreaterThan(0);
+    const first = fake.comments.length;
+    expect(JSON.stringify(fake.comments)).toContain('ShortPaid deadline check');
+    expect(await runDeadlineCheck(in2days)).toBe(0);
+    expect(fake.comments).toHaveLength(first);
+  });
   it('removes proof tasks along with the sample', async () => {
     const claimKey = keyOf(9);
     const [request] = (await press('getPanel', claimKey)).claim.proofRequests;
@@ -307,7 +357,7 @@ describe('Rovo agent actions', async () => {
   it('lists claims with the same totals as the dashboard, with or without a space', async () => {
     for (const payload of [{ projectKey: 'claim' }, {}]) {
       const list: any = await listClaimsAction(payload);
-      expect(list.totals).toEqual({ heldBack: '$8,450.00', fight: '$4,430.00', accept: '$1,570.00', waitingForProof: '$2,450.00', wonBack: '$500.00' });
+      expect(list.totals).toEqual({ heldBack: '$8,450.00', fight: '$4,430.00', accept: '$1,570.00', waitingForProof: '$2,450.00', wonBack: '$500.00', dueWithinAWeek: expect.stringContaining('$') });
       expect(list.mistakesToFix[0]).toMatchObject({ product: 'DENIM-SLIM', lost: '$550.00' });
       expect(list.claims[0]).toMatchObject({ answer: 'Proof missing for $1,200.00', deadline: '3 days left' });
     }

@@ -78,7 +78,7 @@ function parse<K extends string, T extends { sku: string }>(
 }
 
 /** Splits text into cells. Handles commas, tabs, semicolons, quotes and blank rows. */
-function splitRows(text: string): { number: number; cells: string[] }[] {
+export function splitRows(text: string): { number: number; cells: string[] }[] {
   const clean = text.replace(/^﻿/, '');
   const firstLine = clean.split(/\r?\n/).find((l) => l.trim()) ?? '';
   const separator = ['\t', ';', ','].find((s) => firstLine.includes(s)) ?? ',';
@@ -108,7 +108,7 @@ function plain(value: string): string {
   return THOUSANDS.test(value) ? value.replace(/,/g, '') : value;
 }
 
-function wholeNumber(value: string): number | undefined {
+export function wholeNumber(value: string): number | undefined {
   const v = plain(value);
   return /^\d{1,9}(\.0+)?$/.test(v) ? Number.parseInt(v, 10) : undefined;
 }

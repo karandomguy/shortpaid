@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Button, DynamicTable, Heading, Inline, Link, List, ListItem, LoadingButton, SectionMessage,
-  Spinner, Stack, Text,
+  Spinner, Stack, Strong, Text,
 } from '@forge/react';
 import { view as page } from '@forge/bridge';
 import { Letter } from './letter';
@@ -21,6 +21,12 @@ const Answer = ({ claim }) => (
         <DeadlineLozenge claim={claim} />
       </Inline>
       <Text>{`${claim.retailer}, claim ${claim.claimNo}, invoice ${claim.invoiceNo}`}</Text>
+      {claim.nextStep.kind !== 'done' && (
+        <Text>
+          <Strong>Next step: </Strong>
+          {claim.nextStep.text}
+        </Text>
+      )}
     </Stack>
     <Inline space="space.400">
       <Amount label="Held back" value={claim.heldBack} />

@@ -1,24 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, DynamicTable, Inline, Label, Link, LoadingButton, Modal, ModalBody, ModalFooter,
+  Box, Button, DonutChart, DynamicTable, Inline, Label, Link, LoadingButton, Modal, ModalBody, ModalFooter,
   ModalHeader, ModalTitle, ModalTransition, SectionMessage, Select, Spinner, Stack, Tab, TabList, TabPanel,
   Tabs, Text, xcss,
 } from '@forge/react';
 import { rovo } from '@forge/bridge';
-import { LetterLozenge } from './letter';
 import { NewClaim } from './new-claim';
 import { Patterns } from './patterns';
 import { ResultLozenge } from './result';
+import { ImportReport } from './import-report';
+import { DisputeWindows } from './windows';
 import { Amount, DeadlineLozenge, VerdictLozenge, call } from './shared';
 
 const SAMPLE_SIZE = 10;
 const FULL_WIDTH = xcss({ width: '100%', paddingBlockStart: 'space.200' }); // A tab shrinks to fit its content otherwise.
-const HEAD = ['Ticket', 'Retailer', 'Answer', 'Held back', 'Fight', 'Accept', 'Waiting for proof', 'Progress', 'Deadline'];
+const HEAD = ['Ticket', 'Retailer', 'Answer', 'Held back', 'Fight', 'Accept', 'Waiting for proof', 'Next step', 'Deadline'];
 
-/** The result once there is an approved letter, otherwise where the letter stands. */
-const Progress = ({ claim }) => {
-  if (claim.result) return <ResultLozenge result={claim.result} />;
-  return claim.letterStatus ? <LetterLozenge status={claim.letterStatus} /> : <Text>-</Text>;
+/** What to do next, or the result once the retailer has answered. */
+const NextStep = ({ claim }) => {
+  if (claim.result && claim.result.status !== 'waiting') return <ResultLozenge result={claim.result} />;
+  if (claim.nextStep.kind === 'none') return <Text color="color.text.subtle">{claim.nextStep.text}</Text>;
+  if (claim.nextStep.kind === 'late') return <Text color="color.text.danger">{claim.nextStep.text}</Text>;
+  return <Text>{claim.nextStep.text}</Text>;
 };
 
 const Dashboard = () => {
@@ -27,6 +30,8 @@ const Dashboard = () => {
   const [busy, setBusy] = useState('getDashboard');
   const [confirming, setConfirming] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [editingWindows, setEditingWindows] = useState(false);
   const [hasRovo, setHasRovo] = useState(false);
 
   const run = async (name, spaceKey = view?.spaceKey) => {
@@ -49,6 +54,12 @@ const Dashboard = () => {
     setView(await call('addClaim', { spaceKey: view.spaceKey, form })); // The form shows any error itself.
     setError(undefined);
     setAdding(false);
+  };
+
+  const importReport = async (text) => {
+    setView(await call('runImport', { spaceKey: view.spaceKey, text })); // The import form shows any error itself.
+    setError(undefined);
+    setImporting(false);
   };
 
   const askAgent = async () => {
@@ -81,7 +92,7 @@ const Dashboard = () => {
         cells: [
           <Link href={`/browse/${c.key}`} openNewTab>{c.key}</Link>,
           c.retailer, <VerdictLozenge claim={c} />, c.heldBack, c.fight, c.accept, c.unresolved,
-          <Progress claim={c} />,
+          <NextStep claim={c} />,
           <DeadlineLozenge claim={c} />,
         ].map((content, i) => ({ key: `${c.key}-${i}`, content })),
       }))}
@@ -98,6 +109,11 @@ const Dashboard = () => {
             <Link href={`/browse/${view.created}`} openNewTab>{view.created}</Link>
             {` says: ${view.claims.find((c) => c.key === view.created)?.headline ?? 'open it to see the answer'}. Open it to add proof.`}
           </Text>
+        </SectionMessage>
+      )}
+      {view?.imported > 0 && (
+        <SectionMessage appearance="success" title={`${view.imported} ${view.imported === 1 ? 'claim' : 'claims'} added from the report`}>
+          <Text>Each one now has its answer. Follow the Next step column.</Text>
         </SectionMessage>
       )}
       {view?.broken.length > 0 && (
@@ -127,6 +143,7 @@ const Dashboard = () => {
         >
           New claim
         </Button>
+        <Button isDisabled={Boolean(busy) || !view} onClick={() => setImporting(true)}>Import report</Button>
         <LoadingButton
           appearance={view?.claims.length ? 'default' : 'primary'}
           isLoading={busy === 'loadSample'}
@@ -147,16 +164,33 @@ const Dashboard = () => {
         <LoadingButton isLoading={busy === 'getDashboard'} isDisabled={Boolean(busy)} onClick={() => run('getDashboard')}>
           Refresh
         </LoadingButton>
+        <Button isDisabled={Boolean(busy)} onClick={() => setEditingWindows(true)}>Dispute windows</Button>
         {hasRovo && view?.claims.length > 0 && <Button onClick={askAgent}>Ask the ShortPaid agent</Button>}
       </Inline>
 
+      {view?.totals.dueSoonCount > 0 && (
+        <SectionMessage appearance="warning" title={`${view.totals.dueSoonCount} ${view.totals.dueSoonCount === 1 ? 'claim is' : 'claims are'} due within 7 days`}>
+          <Text>{`${view.totals.dueSoon} is still at stake on them. They are at the top of the list.`}</Text>
+        </SectionMessage>
+      )}
       {view && view.claims.length > 0 && (
-        <Inline space="space.400">
+        <Inline space="space.400" alignBlock="center">
           <Amount label="Held back" value={view.totals.heldBack} />
           <Amount label="Fight" value={view.totals.fight} />
           <Amount label="Accept" value={view.totals.accept} />
           <Amount label="Waiting for proof" value={view.totals.unresolved} />
           <Amount label="Won back" value={view.totals.wonBack} />
+          {view.chart.length > 0 && (
+            <DonutChart
+              data={view.chart}
+              colorAccessor="part"
+              labelAccessor="part"
+              valueAccessor="dollars"
+              width={320}
+              height={200}
+              hideMenu
+            />
+          )}
         </Inline>
       )}
 
@@ -176,6 +210,8 @@ const Dashboard = () => {
 
       <ModalTransition>
         {adding && <NewClaim onSubmit={addClaim} onClose={() => setAdding(false)} />}
+        {importing && <ImportReport spaceKey={view.spaceKey} onImport={importReport} onClose={() => setImporting(false)} />}
+        {editingWindows && <DisputeWindows onClose={() => { setEditingWindows(false); run('getDashboard'); }} />}
         {confirming && (
           <Modal onClose={() => setConfirming(false)}>
             <ModalHeader><ModalTitle>Remove sample data?</ModalTitle></ModalHeader>

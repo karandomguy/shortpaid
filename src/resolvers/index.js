@@ -1,14 +1,18 @@
 import Resolver from '@forge/resolver';
 import { askForProof, findClaim } from '../service/claims';
 import { UserError } from '../service/errors';
+import { cleanWindows, deadlineFrom, planImport } from '../service/importer';
 import {
-  commentLetter, createClaim, createClaims, finishTask, listClaims, listSpaces, readTicket, removeSampleTickets, saveClaim,
+  commentLetter, createClaim, createClaims, createImported, finishTask, getWindows, listClaims, listSpaces, readTicket,
+  removeSampleTickets, saveClaim, saveWindows,
 } from '../service/jira';
 import { newClaim } from '../service/new-claim';
 import {
   addProof, claimView, clearResult, dashboardView, decideLetter, recordResult,
 } from '../service/records';
-import { sampleClaims } from '../service/sample';
+import {
+  REPORT_SAMPLE_NUMBERS, SAMPLE_WINDOWS, sampleClaims, sampleReport,
+} from '../service/sample';
 
 const resolver = new Resolver();
 const today = () => new Date().toISOString().slice(0, 10);
@@ -41,9 +45,12 @@ const pickSpace = async (project, spaceKey) => {
 const defineForSpace = (name, run) => define(name, async ({ project }, { spaceKey, ...payload }) => {
   const { space, spaces } = await pickSpace(project, spaceKey);
   if (!space) return { spaces };
-  const created = run && await run(space, payload); // Only addClaim returns something: the new ticket.
-  const claims = await listClaims(space, created ? [created.id] : []);
-  return { ...dashboardView(claims, today()), spaces, spaceKey: space.key, created: created?.key };
+  // addClaim and runImport say which tickets they made, so the list shows them before search catches up.
+  const done = (run && await run(space, payload)) || {};
+  const claims = await listClaims(space, done.ids ?? []);
+  return {
+    ...dashboardView(claims, today()), spaces, spaceKey: space.key, created: done.created, imported: done.imported,
+  };
 });
 
 const panelView = (claim, proof, all) => {
@@ -131,6 +138,10 @@ defineForSpace('loadSample', async (project) => {
   // Only add what is missing, so pressing the button twice never makes duplicates.
   const have = new Set((await listClaims(project)).map((t) => t.record.sample));
   await createClaims(project, sampleClaims(today()).filter((c) => !have.has(c.record.sample)));
+  // The invented retailers get a dispute window, unless someone already set one.
+  const windows = await getWindows();
+  const missing = SAMPLE_WINDOWS.filter((w) => !windows[w.retailer.toLowerCase()]);
+  if (missing.length) await saveWindows({ ...windows, ...cleanWindows(missing) });
 });
 
 defineForSpace('removeSample', (project) => removeSampleTickets(project));
@@ -143,7 +154,58 @@ defineForSpace('addClaim', async (project, { form }) => {
     takenOn: field('takenOn'), disputeBy: field('disputeBy'),
     claimRows: field('claimRows', 20_000), invoiceRows: field('invoiceRows', 20_000),
   }, await listClaims(project), today());
-  return createClaim(project, claim);
+  // No deadline typed in: use the retailer's dispute window, if the user set one.
+  if (!claim.record.claim.disputeBy) {
+    const disputeBy = deadlineFrom(await getWindows(), claim.record.claim.retailer, claim.record.takenOn);
+    if (disputeBy) claim.record.claim.disputeBy = disputeBy;
+  }
+  const created = await createClaim(project, claim);
+  return { ids: [created.id], created: created.key };
+});
+
+const reportText = (payload) => String(payload?.text ?? '').slice(0, 200_000);
+
+define('previewImport', async ({ project }, { spaceKey, text }) => {
+  const { space } = await pickSpace(project, spaceKey);
+  if (!space) throw new UserError('Choose a space first.');
+  const plan = planImport(reportText({ text }), await listClaims(space), await getWindows(), today());
+  return { ...plan, items: plan.items.map(({ claim, ...item }) => item) };
+});
+
+define('sampleReport', async () => ({ text: sampleReport(today()) }));
+
+defineForSpace('runImport', async (project, payload) => {
+  const text = reportText(payload);
+  const plan = planImport(text, await listClaims(project), await getWindows(), today());
+  if (plan.problems.length) throw new UserError(plan.problems[0]);
+  const fromSample = text.trim() === sampleReport(today()).trim();
+  const claims = plan.items.filter((i) => i.claim).map(({ claim }) => {
+    const sample = fromSample ? REPORT_SAMPLE_NUMBERS[claim.record.claim.id] : undefined;
+    return sample ? { ...claim, record: { ...claim.record, sample } } : claim;
+  });
+  if (claims.length === 0) throw new UserError('Nothing new to add. Every claim in this report is already here or has a problem.');
+  const created = await createImported(project, claims);
+  return { ids: created.map((c) => c.id), imported: created.length };
+});
+
+define('getWindows', async () => {
+  const windows = Object.values(await getWindows()).sort((a, b) => a.retailer.localeCompare(b.retailer));
+  const retailers = [...new Set((await listClaims()).map((t) => t.record.claim.retailer))];
+  for (const retailer of retailers) {
+    if (!windows.some((w) => w.retailer.toLowerCase() === retailer.toLowerCase())) windows.push({ retailer, days: '' });
+  }
+  return { windows };
+});
+
+define('saveWindows', async (_extension, { windows }) => {
+  let clean;
+  try {
+    clean = cleanWindows(windows);
+  } catch (error) {
+    throw new UserError(error.message);
+  }
+  await saveWindows(clean);
+  return { windows: Object.values(clean) };
 });
 
 export const handler = resolver.getDefinitions();

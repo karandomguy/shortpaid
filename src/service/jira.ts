@@ -7,6 +7,7 @@ import { UserError } from './errors';
 import type { ClaimRecord, ProofTask, Ticket } from './records';
 import type { NewClaim } from './new-claim';
 import type { SampleClaim } from './sample';
+import type { Windows } from './importer';
 
 const PROPERTY = 'shortpaid-claim';
 const PROOF_PROPERTY = 'shortpaid-proof';
@@ -15,8 +16,10 @@ const PAGE_SIZE = 100;
 const MAX_CLAIMS = 1_000;
 const MAX_RECORD = 32_000; // Jira refuses properties over 32,768 characters.
 
-async function jira(path: Route, options: { method?: string; body?: unknown } = {}): Promise<any> {
-  const response = await api.asUser().requestJira(path, {
+async function jira(path: Route, options: { method?: string; body?: unknown; asApp?: boolean } = {}): Promise<any> {
+  // The daily deadline check runs with nobody signed in, so it acts as the app.
+  const caller = options.asApp ? api.asApp() : api.asUser();
+  const response = await caller.requestJira(path, {
     method: options.method ?? 'GET',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
@@ -38,7 +41,7 @@ async function jira(path: Route, options: { method?: string; body?: unknown } = 
 const sampleIdsKey = (projectId: string) => `sample-tickets-${projectId}`;
 
 /** Claims in one space, or in every space the person can see. */
-export async function listClaims(project?: { id: string }, justCreated: string[] = []): Promise<Ticket[]> {
+export async function listClaims(project?: { id: string }, justCreated: string[] = [], asApp = false): Promise<Ticket[]> {
   // Search can lag a few seconds behind new tickets. Naming their ids makes Jira include them.
   const sampleIds = project ? (await kvs.get<string[]>(sampleIdsKey(project.id))) ?? [] : [];
   const newest = [...justCreated, ...sampleIds].slice(0, 50).map(Number);
@@ -47,6 +50,7 @@ export async function listClaims(project?: { id: string }, justCreated: string[]
   do {
     const page = await jira(route`/rest/api/3/search/jql`, {
       method: 'POST',
+      asApp,
       body: {
         jql: `${project ? `project = ${Number(project.id)} AND ` : ''}shortpaidKind = "claim" ORDER BY created ASC`,
         fields: ['summary'],
@@ -171,6 +175,37 @@ export async function createClaims(project: { id: string }, claims: SampleClaim[
     summary: c.summary, paragraphs: [c.description], property: { key: PROPERTY, value: c.record },
   })));
   await rememberSample(project, created.map((i) => i.id));
+}
+
+const WINDOWS_KEY = 'dispute-windows';
+
+/** Days each retailer allows for a dispute, as the user typed them. */
+export async function getWindows(): Promise<Windows> {
+  return (await kvs.get<Windows>(WINDOWS_KEY)) ?? {};
+}
+
+export async function saveWindows(windows: Windows): Promise<void> {
+  await kvs.set(WINDOWS_KEY, windows);
+}
+
+/** Adds many claims at once, from a report. Claims from the sample report are remembered as sample data. */
+export async function createImported(project: { id: string }, claims: NewClaim[]): Promise<{ id: string; key: string }[]> {
+  if (claims.length === 0) return [];
+  claims.forEach((c) => checkSize(c.record));
+  const created = await createTickets(project, claims.map((c) => ({
+    summary: c.summary, paragraphs: [c.description], property: { key: PROPERTY, value: c.record },
+  })));
+  const samples = created.filter((_, i) => claims[i].record.sample);
+  if (samples.length) await rememberSample(project, samples.map((i) => i.id));
+  return created;
+}
+
+/** Adds a comment as the app, for the daily deadline check. */
+export async function commentAsApp(issueKey: string, text: string): Promise<void> {
+  await jira(route`/rest/api/3/issue/${issueKey}/comment`, {
+    method: 'POST', asApp: true,
+    body: { body: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] } },
+  });
 }
 
 /** Adds a claim someone typed in. It is not a sample, so "Remove sample data" never touches it. */

@@ -19,7 +19,8 @@ A deduction is money a retailer held back when paying an invoice. ShortPaid comp
 
 1. Call `list-claims`. Claims come back most urgent first.
 2. Start with claims that have few days left and either money to fight or proof not asked for yet.
-3. Give the ticket key, the answer, the amount and the days left for each. Finish with the totals if the person asked about all claims.
+3. Give the ticket key, the answer, the amount, the days left and the `nextStep` for each. Use `nextStep` as given: it is the one thing to do next.
+4. `totals.dueWithinAWeek` says how many claims are due within 7 days. Finish with the totals if the person asked about all claims.
 
 ## Explain one claim
 

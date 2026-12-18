@@ -184,6 +184,33 @@ export function draftWording(ticket: Ticket, all: Ticket[], text: string, today:
   return { ...ticket, record: noted({ ...ticket.record, letter }, 'New wording drafted for review.', today) };
 }
 
+export type StepKind = 'ask' | 'wait' | 'review' | 'reply' | 'late' | 'none' | 'done';
+const TEAM_NAMES = { warehouse: 'the warehouse', sales: 'sales', finance: 'finance' } as const;
+
+/** The one thing to do next on a claim, so nobody has to work it out. */
+function nextStep(
+  record: ClaimRecord, d: Decision, requests: { team: keyof typeof TEAM_NAMES; doc: ProofDoc; requestedIn?: string }[],
+  letter: LetterView | undefined, today: string,
+): { kind: StepKind; text: string } {
+  if (record.result) return { kind: 'done', text: 'Done' };
+  if (d.deadline.status === 'passed' && letter?.status !== 'approved') {
+    return { kind: 'late', text: 'Deadline passed. Ask the retailer for more time, or accept it' };
+  }
+  const unasked = requests.find((r) => !r.requestedIn && r.doc !== 'other');
+  if (unasked) return { kind: 'ask', text: `Ask ${TEAM_NAMES[unasked.team]} for proof` };
+  if (letter && letter.status !== 'approved') {
+    return { kind: 'review', text: letter.status === 'rejected' ? 'Fix the letter that was sent back' : 'Review and approve the letter' };
+  }
+  if (letter?.status === 'approved') {
+    const waited = Math.max(0, Math.round((Date.parse(today) - Date.parse(letter.on!)) / 86_400_000));
+    return { kind: 'reply', text: `Send the letter, then record the reply${waited ? ` (${waited} ${waited === 1 ? 'day' : 'days'} so far)` : ''}` };
+  }
+  const waiting = requests.find((r) => r.requestedIn);
+  if (waiting) return { kind: 'wait', text: `Wait for proof from ${TEAM_NAMES[waiting.team]} (${waiting.requestedIn})` };
+  if (requests.some((r) => r.doc === 'other')) return { kind: 'ask', text: 'Ask the retailer to explain the rest' };
+  return { kind: 'none', text: 'Nothing to dispute. Accept it' };
+}
+
 const LABELS = { fight: 'Fight', accept: 'Accept', split: 'Split', needs_proof: 'Proof missing' } as const;
 
 /** Everything the claim panel shows, already formatted. */
@@ -191,6 +218,10 @@ export function claimView(ticket: Ticket, all: Ticket[], today: string) {
   const d = decideTicket(ticket, all, today);
   const { claim, result } = ticket.record;
   const letter = letterView(claim, d, ticket.record.letter);
+  const proofRequests = (result ? [] : d.proofRequests).map((p) => ({
+    ...p,
+    requestedIn: ticket.record.requests?.find((r) => r.doc === p.doc && r.need === p.need)?.key,
+  }));
   return {
     key: ticket.key,
     claimNo: claim.id,
@@ -206,10 +237,8 @@ export function claimView(ticket: Ticket, all: Ticket[], today: string) {
     deadline: result ? { status: 'closed' as const, text: 'Closed' } : { ...d.deadline, text: deadlineText(d.deadline) },
     lines: d.lines,
     // Nobody needs to look for proof once the retailer has answered.
-    proofRequests: (result ? [] : d.proofRequests).map((p) => ({
-      ...p,
-      requestedIn: ticket.record.requests?.find((r) => r.doc === p.doc && r.need === p.need)?.key,
-    })),
+    proofRequests,
+    nextStep: nextStep(ticket.record, d, proofRequests, letter, today),
     letter,
     result: resultView(d.fightCents, letter, result, today),
     wonBack: result && money(result.paidCents),
@@ -222,7 +251,7 @@ export function claimView(ticket: Ticket, all: Ticket[], today: string) {
 
 /** Everything the dashboard shows, already formatted. */
 export function dashboardView(tickets: Ticket[], today: string) {
-  const totals = { heldBack: 0, fight: 0, accept: 0, unresolved: 0, wonBack: 0 };
+  const totals = { heldBack: 0, fight: 0, accept: 0, unresolved: 0, wonBack: 0, dueSoon: 0, dueSoonCount: 0 };
   const decided: { ticket: Ticket; decision: Decision }[] = [];
   const claims: (Omit<ReturnType<typeof claimView>, 'letter'> & { letterStatus?: LetterView['status'] })[] = [];
   const size = new Map<string, number>();
@@ -239,6 +268,12 @@ export function dashboardView(tickets: Ticket[], today: string) {
       totals.accept += d.acceptCents;
       totals.unresolved += d.unresolvedCents;
       totals.wonBack += ticket.record.result?.paidCents ?? 0;
+      // Open claims with money still at stake and a week or less left.
+      if (!ticket.record.result && d.deadline.daysLeft !== undefined && d.deadline.daysLeft >= 0 && d.deadline.daysLeft <= 7
+        && d.fightCents + d.unresolvedCents > 0) {
+        totals.dueSoon += d.fightCents + d.unresolvedCents;
+        totals.dueSoonCount += 1;
+      }
     } catch {
       broken.push(ticket.key); // One bad ticket must not hide the rest.
     }
@@ -255,7 +290,15 @@ export function dashboardView(tickets: Ticket[], today: string) {
       heldBack: money(totals.heldBack), fight: money(totals.fight),
       accept: money(totals.accept), unresolved: money(totals.unresolved),
       wonBack: money(totals.wonBack),
+      dueSoon: money(totals.dueSoon),
+      dueSoonCount: totals.dueSoonCount,
     },
+    /** Whole dollars, for charts. */
+    chart: [
+      { part: 'Fight', dollars: totals.fight / 100 },
+      { part: 'Accept', dollars: totals.accept / 100 },
+      { part: 'Waiting for proof', dollars: totals.unresolved / 100 },
+    ].filter((p) => p.dollars > 0),
     patterns: findPatterns(decided),
   };
 }

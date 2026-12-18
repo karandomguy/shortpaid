@@ -1,5 +1,7 @@
 import React from 'react';
-import { DynamicTable, Heading, Stack, Text } from '@forge/react';
+import {
+  DynamicTable, Heading, HorizontalBarChart, HorizontalStackBarChart, Stack, Text,
+} from '@forge/react';
 
 const Table = ({ columns, rows, empty }) => (
   <DynamicTable
@@ -18,6 +20,16 @@ export const Patterns = ({ patterns, accepted }) => (
     <Stack space="space.100">
       <Heading as="h3">Mistakes to fix</Heading>
       <Text>{`The retailers were right about ${accepted}. Fix these causes to stop the next claim.`}</Text>
+      {patterns.losses.length > 0 && (
+        <HorizontalBarChart
+          data={patterns.losses.map((l) => ({ product: l.product, dollars: l.lostDollars }))}
+          xAccessor="dollars"
+          yAccessor="product"
+          title="Money lost by product ($)"
+          height={Math.max(160, 48 * patterns.losses.length)}
+          hideMenu
+        />
+      )}
       <Table
         empty="No accepted claims yet, so there is nothing to fix."
         rows={patterns.losses}
@@ -34,6 +46,20 @@ export const Patterns = ({ patterns, accepted }) => (
     <Stack space="space.100">
       <Heading as="h3">Retailers</Heading>
       <Text>How often each retailer holds back money it should have paid. Money still waiting for proof is not counted in the share.</Text>
+      {patterns.retailers.length > 0 && (
+        <HorizontalStackBarChart
+          data={patterns.retailers.flatMap((r) => [
+            { retailer: r.retailer, part: 'Wrongly held back', dollars: r.wrongDollars },
+            { retailer: r.retailer, part: 'Rightly held back', dollars: r.validDollars },
+          ])}
+          xAccessor="dollars"
+          yAccessor="retailer"
+          colorAccessor="part"
+          title="Wrong and right deductions by retailer ($)"
+          height={Math.max(140, 60 * patterns.retailers.length)}
+          hideMenu
+        />
+      )}
       <Table
         rows={patterns.retailers}
         columns={[

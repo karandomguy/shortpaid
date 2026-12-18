@@ -90,7 +90,7 @@ export const NewClaim = ({ onSubmit, onClose }) => {
           <Field id="invoiceNo" label="Your invoice number"><Textfield {...box('invoiceNo')} /></Field>
           <Field id="heldBack" label="Amount held back, in dollars"><Textfield {...box('heldBack')} placeholder="800.00" /></Field>
           <Field id="takenOn" label="Day the money was held back"><DatePicker {...day('takenOn')} /></Field>
-          <Field id="disputeBy" label="Last day to dispute" help="You can leave this empty. ShortPaid never guesses a deadline.">
+          <Field id="disputeBy" label="Last day to dispute" help="If you leave this empty, ShortPaid uses the retailer's dispute window, if you have set one. It never guesses.">
             <DatePicker {...day('disputeBy')} />
           </Field>
           <Field

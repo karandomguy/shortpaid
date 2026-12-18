@@ -40,7 +40,7 @@ export function findPatterns(decided: { ticket: Ticket; decision: Decision }[]) 
     /** Totals per cause, so nobody has to add the rows up themselves. */
     causes: [...byCause].sort(([, a], [, b]) => b - a).map(([cause, cents]) => ({ cause, lost: money(cents) })),
     losses: [...losses.values()].sort((a, b) => b.cents - a.cents).map(({ product, type, cents, cases, tickets }) => ({
-      product, ...CAUSES[type], lost: money(cents), cases, tickets,
+      product, ...CAUSES[type], lost: money(cents), lostDollars: cents / 100, cases, tickets,
     })),
     retailers: [...retailers].sort(([, a], [, b]) => b.wrong - a.wrong).map(([retailer, r]) => ({
       retailer,
@@ -51,6 +51,8 @@ export function findPatterns(decided: { ticket: Ticket; decision: Decision }[]) 
       wonBack: money(r.won),
       /** Share of the settled money that was wrongly held back. */
       wrongShare: r.wrong + r.valid > 0 ? `${Math.round((100 * r.wrong) / (r.wrong + r.valid))}%` : '-',
+      wrongDollars: r.wrong / 100,
+      validDollars: r.valid / 100,
     })),
   };
 }

@@ -138,6 +138,11 @@ modules:
           required: true
           description: >-
             The full letter as plain text. It must name the claim number and the invoice number, and ask for the exact amount to fight.
+  # Once a day, comments on claims within 3 days of their deadline that still need work.
+  scheduledTrigger:
+    - key: deadline-check
+      function: deadline-check-function
+      interval: day
   function:
     - key: resolver
       handler: index.handler
@@ -149,6 +154,8 @@ modules:
       handler: index.requestProofAction
     - key: draft-letter-function
       handler: index.draftLetterAction
+    - key: deadline-check-function
+      handler: index.deadlineCheck
 resources:
   - key: panel
     path: src/frontend/panel.jsx
