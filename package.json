@@ -17,11 +17,14 @@
     "vitest": "^3.2.4"
   },
   "dependencies": {
-    "@forge/api": "8.6.0",
-    "@forge/bridge": "7.5.0-next.7",
+    "@forge/api": "8.6.1",
+    "@forge/bridge": "7.5.1",
     "@forge/kvs": "2.1.4",
-    "@forge/react": "12.6.1-next.2",
+    "@forge/react": "12.6.2",
     "@forge/resolver": "2.0.2",
     "react": "^18.2.0"
+  },
+  "overrides": {
+    "prosemirror-view": "1.45.0"
   }
 }
